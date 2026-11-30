@@ -7,6 +7,7 @@ import { useAuth } from '../state/AuthContext.jsx';
 import { hasAbility } from '../utils/permissions.js';
 import { departmentPalette, departmentsOf, indexOrgForest, personName } from '../utils/orgChartLayout.mjs';
 import OrgTreeView from './hierarchy/OrgTreeView.jsx';
+import PersonPicker from '../components/PersonPicker.jsx';
 import '../styles/orgchart.css';
 
 const VIEW_KEY = 'hrms_org_view';
@@ -241,5 +242,5 @@ export default function Hierarchy() {
 function QuickChange({ employees, onSave, canManage }) {
   const [employeeId, setEmployeeId] = useState('');
   const [managerId, setManagerId] = useState('');
-  return <div className="quick-change"><select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} disabled={!canManage}><option value="">Select employee</option>{employees.map((e) => <option key={e._id} value={e._id}>{e.employeeCode} · {nameOf(e)}</option>)}</select><select value={managerId} onChange={(e) => setManagerId(e.target.value)} disabled={!canManage}><option value="">Top level / no manager</option>{employees.filter((e) => e._id !== employeeId).map((e) => <option key={e._id} value={e._id}>{e.employeeCode} · {nameOf(e)}</option>)}</select><button className="yellow-btn" disabled={!canManage || !employeeId} onClick={() => onSave(employeeId, managerId)}>Update Reporting</button></div>;
+  return <div className="quick-change"><PersonPicker ariaLabel="Employee" placeholder="Employee: type a name or code" people={employees} value={employeeId} onChange={setEmployeeId} disabled={!canManage} /><PersonPicker ariaLabel="Reports to" placeholder="Reports to: type a name or code" emptyLabel="Top level / no manager" people={employees.filter((e) => e._id !== employeeId)} value={managerId} onChange={setManagerId} disabled={!canManage} /><button className="yellow-btn" disabled={!canManage || !employeeId} onClick={() => onSave(employeeId, managerId)}>Update Reporting</button></div>;
 }

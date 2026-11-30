@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { toIstInputValue, istInputToIso, currentMonthKey, formatPunch, formatDayKey, formatDate } from '../utils/time.js';
 import { Card, Empty, ErrorBox, Field } from '../components/Ui.jsx';
+import ListSearch from '../components/ListSearch.jsx';
+import { PersonField } from '../components/PersonPicker.jsx';
+import { filterPeople } from '../utils/personSearch.js';
 import { post } from '../api/client.js';
 import { useApi } from '../hooks/useApi.js';
 import { useAuth } from '../state/AuthContext.jsx';
@@ -29,6 +32,7 @@ export default function Regularization() {
   const [employeeId, setEmployeeId] = useState(employee?._id || '');
   const [location, setLocation] = useState('ALL');
   const [onlyIssues, setOnlyIssues] = useState(false);
+  const [requestQuery, setRequestQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState({ requestType: 'ATTENDANCE_CORRECTION', requestedCheckIn: '', requestedCheckOut: '', requestedMinutes: 0, reason: '' });
   const [submitError, setSubmitError] = useState(null);
@@ -87,7 +91,7 @@ export default function Regularization() {
     <Card title="Month review">
       <div className="calendar-toolbar premium-toolbar">
         {allowOnBehalf && <div className="segmented scope-segment"><button className={location==='ALL'?'active':''} onClick={()=>setLocation('ALL')}>Both</button><button className={location==='OFFICE'?'active':''} onClick={()=>setLocation('OFFICE')}>Office</button><button className={location==='FACTORY'?'active':''} onClick={()=>setLocation('FACTORY')}>Factory</button></div>}
-        <Field label="Employee"><select value={employeeId} disabled={!allowOnBehalf} onChange={(e)=>setEmployeeId(e.target.value)}>{visibleEmployees.map((e)=><option key={e._id} value={e._id}>{e.employeeCode} · {e.firstName} {e.lastName || ''} · {e.workLocation || 'FACTORY'}</option>)}</select></Field>
+        <PersonField label="Employee" people={visibleEmployees} value={employeeId} disabled={!allowOnBehalf} onChange={(id)=>{ if (id) setEmployeeId(id); }} describe={(p)=>[p.designation || p.department, p.workLocation === 'OFFICE' ? 'Office' : p.workLocation === 'BOTH' ? 'Office and factory' : 'Factory'].filter(Boolean).join(' · ')} />
         <Field label="Month"><input type="month" value={month} onChange={(e)=>setMonth(e.target.value)} /></Field>
         <label className="switch-row"><input type="checkbox" checked={onlyIssues} onChange={(e)=>setOnlyIssues(e.target.checked)}/><span>Only shortfalls</span></label>
       </div>
@@ -143,7 +147,8 @@ export default function Regularization() {
     </aside></div>}
 
     <Card title="Requests & approval inbox">
-      {!data?.requests?.length ? <Empty>No regularization requests yet.</Empty> : <div className="request-cards premium-requests">{data.requests.map((r)=><article key={r._id}><div><b>{r.employeeId?.employeeCode} · {r.employeeId?.firstName} {r.employeeId?.lastName}</b><span>{formatDate(r.date, { weekday:'short', day:'2-digit', month:'short' })} · {prettyStatus(r.requestType || 'ATTENDANCE_CORRECTION')}</span><p>{r.reason || 'No reason provided'}</p></div><span className={`status-pill ${String(r.status).toLowerCase()}`}>{r.status}</span>{canApprove && r.status === 'PENDING' && <div className="request-actions"><button className="approve-btn" onClick={()=>decide(r._id,'APPROVED')}>Approve</button><button className="reject-btn" onClick={()=>decide(r._id,'REJECTED')}>Reject</button></div>}</article>)}</div>}
+      {(data?.requests?.length || 0) > 5 && <div className="list-search-row"><ListSearch value={requestQuery} onChange={setRequestQuery} total={data.requests.length} shown={filterPeople(data.requests, requestQuery, (r) => r.employeeId).length} noun="requests" /></div>}
+      {!data?.requests?.length ? <Empty>No regularization requests yet.</Empty> : !filterPeople(data.requests, requestQuery, (r) => r.employeeId).length ? <p className="list-search-none">No request from “{requestQuery}”.</p> : <div className="request-cards premium-requests">{filterPeople(data.requests, requestQuery, (r) => r.employeeId).map((r)=><article key={r._id}><div><b>{r.employeeId?.employeeCode} · {r.employeeId?.firstName} {r.employeeId?.lastName}</b><span>{formatDate(r.date, { weekday:'short', day:'2-digit', month:'short' })} · {prettyStatus(r.requestType || 'ATTENDANCE_CORRECTION')}</span><p>{r.reason || 'No reason provided'}</p></div><span className={`status-pill ${String(r.status).toLowerCase()}`}>{r.status}</span>{canApprove && r.status === 'PENDING' && <div className="request-actions"><button className="approve-btn" onClick={()=>decide(r._id,'APPROVED')}>Approve</button><button className="reject-btn" onClick={()=>decide(r._id,'REJECTED')}>Reject</button></div>}</article>)}</div>}
     </Card>
   </div>;
 }

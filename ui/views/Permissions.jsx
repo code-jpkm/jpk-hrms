@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { Card, Empty, ErrorBox, Field, Table } from '../components/Ui.jsx';
+import ListSearch from '../components/ListSearch.jsx';
+import { PersonField } from '../components/PersonPicker.jsx';
+import { filterPeople } from '../utils/personSearch.js';
 import { post } from '../api/client.js';
 import { useApi } from '../hooks/useApi.js';
 import { useAuth } from '../state/AuthContext.jsx';
@@ -13,6 +16,9 @@ export default function Permissions() {
   const { data: employees } = useApi('/employees', []);
   const [form, setForm] = useState({ employeeId: '', type: 'LATE_IN', date: '', requestedMinutes: 15, reason: '' });
   const [decisionRemarks, setDecisionRemarks] = useState('');
+  const [query, setQuery] = useState('');
+  const requests = data?.requests || [];
+  const shownRequests = filterPeople(requests, query, (r) => r.employeeId);
   const [submitError, setSubmitError] = useState(null);
   const [message, setMessage] = useState('');
   function set(key, value) { setForm((f) => ({ ...f, [key]: value })); }
@@ -29,7 +35,7 @@ export default function Permissions() {
     <ErrorBox error={error || submitError} />
     <Card title="Apply permission">
       <form className="form-grid" onSubmit={apply}>
-        {allowOnBehalf && <Field label="Apply on behalf"><select value={form.employeeId || ''} onChange={(e) => set('employeeId', e.target.value)}><option value="">Myself</option>{(employees?.employees || []).map((emp) => <option key={emp._id} value={emp._id}>{emp.employeeCode} · {emp.firstName} {emp.lastName}</option>)}</select></Field>}
+        {allowOnBehalf && <PersonField label="Apply on behalf" emptyLabel="Myself" people={employees?.employees || []} value={form.employeeId || ''} onChange={(id) => set('employeeId', id)} />}
         <Field label="Permission type"><select value={form.type} onChange={(e) => set('type', e.target.value)}><option>LATE_IN</option><option>EARLY_LEAVE</option><option>MEDICAL</option><option>SPECIAL</option></select></Field>
         <Field label="Date"><input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} required /></Field>
         <Field label="Minutes"><input type="number" value={form.requestedMinutes} onChange={(e) => set('requestedMinutes', Number(e.target.value))} /></Field>
@@ -39,7 +45,8 @@ export default function Permissions() {
     </Card>
     <Card title="Requests and approvals — late-in / early-leave / medical / special are HR/Admin approval only">
       <Field label="Decision remarks"><input value={decisionRemarks} onChange={(e) => setDecisionRemarks(e.target.value)} placeholder="Optional approval/rejection note" /></Field>
-      {!data?.requests?.length ? <Empty /> : <Table columns={['Employee', 'Type', 'Date', 'Minutes', 'Reason', 'Applied By', 'Approver', 'Status', 'Actions']} rows={data.requests} renderRow={(r) => <tr key={r._id}>
+      {requests.length > 5 && <div className="list-search-row"><ListSearch value={query} onChange={setQuery} total={requests.length} shown={shownRequests.length} noun="requests" /></div>}
+      {!requests.length ? <Empty /> : !shownRequests.length ? <p className="list-search-none">No request from “{query}”.</p> : <Table columns={['Employee', 'Type', 'Date', 'Minutes', 'Reason', 'Applied By', 'Approver', 'Status', 'Actions']} rows={shownRequests} renderRow={(r) => <tr key={r._id}>
         <td>{r.employeeId?.employeeCode} {r.employeeId?.firstName}</td><td>{r.type}</td><td>{new Date(r.date).toLocaleDateString()}</td><td>{r.requestedMinutes}</td><td>{r.reason}</td><td>{r.appliedOnBehalf ? 'HR/Admin on behalf' : 'Self'}</td><td>{r.approverEmployeeId?.employeeCode || 'HR/Admin'}</td><td>{r.status}{r.hrOverride ? ' / HR override' : ''}</td><td>{canApprovePermission && r.status === 'PENDING' && <><button onClick={() => decide(r._id, 'APPROVED')}>Approve</button><button onClick={() => decide(r._id, 'REJECTED')}>Reject</button><button onClick={() => decide(r._id, 'APPROVED', true)}>HR special override</button></>}</td>
       </tr>} />}
     </Card>

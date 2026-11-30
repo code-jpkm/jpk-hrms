@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../../components/Icon.jsx';
 import { api, put } from '../../api/client.js';
 import LopAttendance from './LopAttendance.jsx';
+import { filterPeople } from '../../utils/personSearch.js';
 import '../../styles/payrollsheet.css';
 
 /**
@@ -70,6 +71,7 @@ export default function PayrollSheet({ runId, month, onClose, onSaved }) {
   const [lopFor, setLopFor] = useState(null);
   const [closing, setClosing] = useState(false);
   const gridRef = useRef(null);
+  const searchRef = useRef(null);
   const dragging = useRef(false);
 
   const load = useCallback(async ({ keep = false } = {}) => {
@@ -91,10 +93,8 @@ export default function PayrollSheet({ runId, month, onClose, onSaved }) {
   const amountCols = useMemo(() => cols.filter((c) => c.kind === 'money' && !c.calc), [cols]);
   const canEdit = Boolean(data?.canEdit);
   const rows = useMemo(() => {
-    const all = data?.rows || [];
-    const q = search.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((r) => `${r.employeeCode} ${r.name} ${r.department} ${r.designation}`.toLowerCase().includes(q));
+    // Every word must match the name, code, department or designation; "77" finds FAC0077.
+    return filterPeople(data?.rows || [], search);
   }, [data, search]);
   const rowsById = useMemo(() => new Map((data?.rows || []).map((r) => [r.slipId, r])), [data]);
   const changeCount = useMemo(() => Object.values(pending).reduce((t, cells) => t + Object.keys(cells).length, 0), [pending]);
@@ -346,6 +346,7 @@ export default function PayrollSheet({ runId, month, onClose, onSaved }) {
     if (mod && k.toLowerCase() === 's') { e.preventDefault(); save(); return; }
     if (mod && k.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (mod && k.toLowerCase() === 'f') { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); return; }
     if (mod && k.toLowerCase() === 'a') { e.preventDefault(); setAnchor({ r: 0, c: 0 }); setSel({ r: rows.length - 1, c: cols.length - 1 }); return; }
     if (mod) return;
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
@@ -495,9 +496,13 @@ export default function PayrollSheet({ runId, month, onClose, onSaved }) {
             <small>SALARY SHEET</small>
             <h2>{monthTitle(month)} <span className={`psheet-chip ${released ? 'rel' : 'draft'}`}>{released ? 'Released' : 'Draft'}</span></h2>
           </div>
-          <label className="psheet-search">
-            <Icon name="Search" size={15} />
-            <input className="psheet-q" value={search} onChange={(e) => { setSearch(e.target.value); setSel({ r: 0, c: sel.c }); setAnchor(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); gridRef.current?.focus(); } }} placeholder="Find a person, code or department" aria-label="Find a person" />
+          <label className={`psheet-search${search.trim() ? ' is-searching' : ''}`}>
+            <Icon name="Search" size={16} />
+            <input ref={searchRef} className="psheet-q" value={search} onChange={(e) => { setSearch(e.target.value); setSel({ r: 0, c: sel.c }); setAnchor(null); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); gridRef.current?.focus(); } if (e.key === 'Escape' && search) { e.preventDefault(); e.stopPropagation(); setSearch(''); } }} placeholder="Find a person: name or code  (Ctrl+F)" aria-label="Find a person" />
+            {search.trim() ? <>
+              <small className="psheet-count">{rows.length} of {data?.rows?.length || 0}</small>
+              <button type="button" className="psheet-clear" aria-label="Clear the search" onClick={(e) => { e.preventDefault(); setSearch(''); searchRef.current?.focus(); }}><Icon name="X" size={13} /></button>
+            </> : <small className="psheet-count">{data?.rows?.length || 0} people</small>}
           </label>
           <div className="psheet-tools">
             <button type="button" className="secondary" onClick={undo} disabled={!history.undo.length} title="Undo (Ctrl+Z)"><Icon name="Undo2" size={15} /> Undo</button>
@@ -610,7 +615,7 @@ export default function PayrollSheet({ runId, month, onClose, onSaved }) {
 
         <footer className="psheet-foot">
           <span className={`psheet-status ${status.kind}`} aria-live="polite">{status.text || activeHint || (changeCount ? `${changeCount} change${changeCount === 1 ? '' : 's'} for ${changedPeople} ${changedPeople === 1 ? 'person' : 'people'} not saved yet.` : '')}</span>
-          <span className="psheet-keys"><kbd>↑↓←→</kbd> move · <kbd>Enter</kbd> edit · type to replace · <kbd>Del</kbd> back to calculated · <kbd>Ctrl</kbd>+<kbd>V</kbd> paste from Excel · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save</span>
+          <span className="psheet-keys"><kbd>↑↓←→</kbd> move · <kbd>Enter</kbd> edit · type to replace · <kbd>Del</kbd> back to calculated · <kbd>Ctrl</kbd>+<kbd>V</kbd> paste from Excel · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Ctrl</kbd>+<kbd>F</kbd> find a person</span>
         </footer>
 
         {closing && (

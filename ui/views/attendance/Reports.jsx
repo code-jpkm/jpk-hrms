@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import Icon from '../../components/Icon.jsx';
+import ListSearch from '../../components/ListSearch.jsx';
+import { filterPeople } from '../../utils/personSearch.js';
 import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { monthLabel, formatPunch, formatTime, formatDayKey } from '../../utils/time.js';
@@ -53,6 +55,8 @@ export default function Reports({ month, place }) {
   const earlyPath = `/attendance/reports/early-leave?${earlyQuery}`;
   const { data, loading, error } = useApi(earlyPath, [earlyPath], { skeleton: false });
   const people = data?.people || [];
+  const [query, setQuery] = useState('');
+  const shownPeople = filterPeople(people, query);
   const suffix = place !== 'ALL' ? `-${place.toLowerCase()}` : '';
   const placeName = PLACES[place] || PLACES.ALL;
 
@@ -95,9 +99,12 @@ export default function Reports({ month, place }) {
         ) : !people.length ? (
           <div className="att-empty">Nobody left more than {criteria.minMinutes} minutes early {criteria.minTimes} or more times in {monthLabel(month)}.</div>
         ) : (
+          <>
+          {people.length > 5 && <div className="list-search-row"><ListSearch value={query} onChange={setQuery} total={people.length} shown={shownPeople.length} /></div>}
+          {!shownPeople.length ? <p className="list-search-none">No one matches “{query}”.</p> : (
           <div className="att-early-list">
             <div className="att-early-row att-early-headrow"><span>Person</span><span>Times</span><span>Minutes early in all</span><span /></div>
-            {people.map((p) => (
+            {shownPeople.map((p) => (
               <div key={p.employeeId} className={`att-early-person ${open === p.employeeId ? 'open' : ''}`}>
                 <button type="button" className="att-early-row" onClick={() => setOpen(open === p.employeeId ? null : p.employeeId)} aria-expanded={open === p.employeeId}>
                   <span><b>{p.name}</b><small>{p.employeeCode}{p.department ? ` · ${p.department}` : ''}</small></span>
@@ -125,6 +132,8 @@ export default function Reports({ month, place }) {
               </div>
             ))}
           </div>
+          )}
+          </>
         )}
       </section>
     </div>

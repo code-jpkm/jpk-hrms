@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Empty, ErrorBox, Field } from '../../components/Ui.jsx';
 import ImportResult from '../../components/ImportResult.jsx';
+import ListSearch from '../../components/ListSearch.jsx';
+import { PersonField } from '../../components/PersonPicker.jsx';
+import { filterPeople } from '../../utils/personSearch.js';
 import { api, post } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 
@@ -31,8 +34,11 @@ export default function Loans({ employees = [], canEdit, onChanged }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [showDone, setShowDone] = useState(false);
+  const [query, setQuery] = useState('');
   const running = loans.filter((l) => l.state === 'ACTIVE');
-  const shown = showDone ? loans : running;
+  const listed = showDone ? loans : running;
+  // Find a person: name, code or department of the employee, or the loan's name.
+  const shown = query.trim() ? listed.filter((l) => filterPeople([l], query, (x) => x.employeeId).length || String(l.name || '').toLowerCase().includes(query.trim().toLowerCase())) : listed;
   const draftNote = (months = []) => (months.length ? ` Draft payslip updated (${months.map(monthName).join(', ')}).` : '');
 
   function changed() { reload(); onChanged?.(); }
@@ -92,7 +98,7 @@ export default function Loans({ employees = [], canEdit, onChanged }) {
       <label className="file-button">Upload loans Excel<input type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={upload} /></label>
     </div>}
     {form && <form className="form-grid loans-form" onSubmit={save}>
-      {!form._id && <Field label="Employee"><select required value={form.employeeId} onChange={set('employeeId')}><option value="">Select employee</option>{employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.employeeCode} · {emp.firstName} {emp.lastName || ''}</option>)}</select></Field>}
+      {!form._id && <PersonField label="Employee" required people={employees} value={form.employeeId} onChange={(id) => setForm({ ...form, employeeId: id })} />}
       <Field label="Loan name"><input value={form.name} maxLength={60} onChange={set('name')} /></Field>
       <Field label="Loan amount (₹)"><input type="number" min="1" step="any" required value={form.amount} onChange={set('amount')} /></Field>
       <Field label="Monthly EMI (₹)"><input type="number" min="1" step="any" required value={form.emi} onChange={set('emi')} /></Field>
@@ -107,7 +113,8 @@ export default function Loans({ employees = [], canEdit, onChanged }) {
       errors={result.errors || []}
       warnings={result.warnings || []}
       onClose={() => setResult(null)} />}
-    {!shown.length ? <Empty>{loans.length ? 'No running loans.' : 'No loans yet.'}</Empty> : <div className="loans-table-wrap"><table className="loans-table">
+    {listed.length > 0 && <div className="list-search-row"><ListSearch value={query} onChange={setQuery} total={listed.length} shown={shown.length} noun={listed.length === 1 ? 'loan' : 'loans'} placeholder="Find a person or a loan" /></div>}
+    {!shown.length ? (query.trim() && listed.length ? <p className="list-search-none">No loan matches “{query}”.</p> : <Empty>{loans.length ? 'No running loans.' : 'No loans yet.'}</Empty>) : <div className="loans-table-wrap"><table className="loans-table">
       <thead><tr><th>Employee</th><th>Loan</th><th>EMI</th><th>Recovered</th><th>Left</th><th>EMIs left</th><th>From</th><th /></tr></thead>
       <tbody>{shown.map((l) => <tr key={l._id} className={l.state === 'ACTIVE' ? '' : 'done'}>
         <td><b>{l.employeeId?.employeeCode}</b><small>{person(l)}</small></td>

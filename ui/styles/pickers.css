@@ -105,3 +105,27 @@
 .sp .sp-foot span{display:inline;margin:0;font-size:inherit;font-weight:500;color:inherit;text-transform:none;letter-spacing:0}
 .sp .sp-foot em{margin-left:auto;font-style:normal}
 @media (max-width:640px){.sp .sp-when{font-weight:500;display:none}.sp .sp-foot span{display:none}}
+
+/* Person picker (PersonPicker.jsx): the shift picker's look, for choosing one employee among many. */
+.sp.pp .sp-chip.is-warn{background:#FFF1E6;color:#9A4B12}
+.sp.pp .pp-none .sp-option-name b{font-weight:600;color:#55555A}
+.sp.pp .sp-when{max-width:46%}
+.sp.pp .sp-pop.is-up{top:auto;bottom:calc(100% + 6px)}
+.field.person-field{position:relative}
+.mc-link .sp.pp{min-width:220px}
+.mc-link .sp.pp .sp-box{height:36px}
+
+/* "Find a person" above long lists (ListSearch.jsx). */
+.list-search{display:flex;align-items:center;gap:8px;width:100%;max-width:480px;height:40px;padding:0 8px 0 12px;border:1px solid #D9D9DE;border-radius:10px;background:#FFFFFF;color:#6A6A6F;text-transform:none;letter-spacing:normal;font-weight:500}
+.list-search:focus-within{border-color:#1F3445;box-shadow:0 0 0 3px rgba(31,52,69,.12)}
+.list-search.is-searching{border-color:#1F3445}
+.list-search svg{flex:0 0 auto}
+.list-search input[type="search"].ls.ls.ls.ls,.list-search input{flex:1 1 auto;min-width:80px;width:auto !important;height:100% !important;min-height:0 !important;border:0 !important;border-radius:0 !important;background:transparent !important;padding:0 !important;margin:0;box-shadow:none !important;outline:none !important;font-size:14px;font-weight:600;color:#142330}
+.list-search input::placeholder{color:#A2A1A6;font-weight:500}
+.list-search input::-webkit-search-cancel-button{display:none}
+.list-search-clear{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:26px !important;height:26px !important;min-height:0 !important;padding:0 !important;border:0 !important;border-radius:50% !important;background:#EEF2F6 !important;color:#3D4F5E !important;cursor:pointer}
+.list-search-count{flex:0 0 auto;font-size:12px;font-weight:600;color:#807F84;white-space:nowrap;padding-right:4px}
+.list-search.is-searching .list-search-count{color:#1F3445}
+.list-search-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px}
+.list-search-none{padding:18px 14px;border:1px dashed #D9D9DE;border-radius:10px;color:#6A6A6F;font-size:13px;text-align:center}
+

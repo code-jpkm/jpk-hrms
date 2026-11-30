@@ -9,6 +9,7 @@ import ImportResult from '../components/ImportResult.jsx';
 import '../styles/login.css';
 import toast from 'react-hot-toast';
 import { Card, Empty, ErrorBox, Field } from '../components/Ui.jsx';
+import { PersonField } from '../components/PersonPicker.jsx';
 import { DirectorySkeleton, InlineSkeleton } from '../components/Loading.jsx';
 import { api, post, patch, remove } from '../api/client.js';
 import { useApi } from '../hooks/useApi.js';
@@ -237,7 +238,7 @@ export default function Employees() {
         <Field label="WhatsApp / Phone"><input value={form.phone} onChange={(e)=>set('phone', e.target.value)} placeholder="919999999999" /></Field>
         <Field label="Login Role"><select value={form.role} onChange={(e)=>set('role', e.target.value)}><option>EMPLOYEE</option><option>MANAGER</option><option>HR_ADMIN</option><option>SUPER_ADMIN</option></select></Field>
         <h3>Job & Reporting</h3>
-        <Field label="Reporting To / Manager"><select value={form.reportsTo || ''} onChange={(e)=>set('reportsTo', e.target.value)}><option value="">No reporting manager / top level</option>{employeeOptions.map((emp)=><option key={emp._id} value={emp._id}>{emp.employeeCode} · {fullName(emp)} · {emp.designation || 'Employee'}</option>)}</select></Field>
+        <PersonField label="Reporting To / Manager" emptyLabel="No reporting manager / top level" people={employeeOptions} value={form.reportsTo || ''} onChange={(id)=>set('reportsTo', id)} />
         <Field label="Department"><input value={form.department} onChange={(e)=>set('department', e.target.value)} /></Field>
         <Field label="Designation"><input value={form.designation} onChange={(e)=>set('designation', e.target.value)} /></Field>
         <Field label="Workplace"><select value={form.workLocation} onChange={(e)=>set('workLocation',e.target.value)}><option value="OFFICE">Office</option><option value="FACTORY">Factory</option><option value="BOTH">Office + Factory</option></select></Field>

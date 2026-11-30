@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../components/Icon.jsx';
+import PersonPicker from '../components/PersonPicker.jsx';
 import { Card, Empty, ErrorBox, Field, Table } from '../components/Ui.jsx';
 import { patch, post, remove } from '../api/client.js';
 import { useApi } from '../hooks/useApi.js';
@@ -436,12 +437,17 @@ function PersonRow({ p, employees, canManage, onChanged }) {
       <span className="mc-pin">{p.pin}</span>
       <span className="mc-muted">{p.nameOnMachine || '—'}</span>
       <span className="mc-link">
-        <select value={p.employee?._id || ''} disabled={!canManage || busy} onChange={(e) => link(e.target.value)} aria-label={`Employee for machine ID ${p.pin}`}>
-          <option value="">— Not linked —</option>
-          {employees.map((e) => (
-            <option key={e._id} value={e._id}>{e.name} · {e.employeeCode}{e.machineId && e.machineId !== p.pin ? ` (has ID ${e.machineId})` : ''}</option>
-          ))}
-        </select>
+        <PersonPicker
+          people={employees}
+          value={p.employee?._id || ''}
+          emptyLabel="— Not linked —"
+          disabled={!canManage || busy}
+          onChange={(id) => { if (String(id || '') !== String(p.employee?._id || '')) link(id); }}
+          ariaLabel={`Employee for machine ID ${p.pin}`}
+          placeholder="Type a name or code"
+          describe={(e) => e.department || ''}
+          note={(e) => (e.machineId && e.machineId !== p.pin ? `has ID ${e.machineId}` : '')}
+        />
         {p.employee?.how === 'MATCHED' && <small>Matched by employee code</small>}
         {!p.employee && p.suggestion && canManage && (
           <button type="button" className="mc-suggest" disabled={busy} onClick={() => link(p.suggestion._id)}>
