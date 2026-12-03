@@ -20,6 +20,8 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [captcha, setCaptcha] = useState({ token: '', answer: '', required: true });
   const [error, setError] = useState('');
+  // Why this device was signed out (the administrator, or a blocked device): shown once.
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const captchaRef = useRef(null);
   const passwordRef = useRef(null);
@@ -28,6 +30,13 @@ export default function Login() {
   useEffect(() => {
     if (user) navigate(next, { replace: true });
   }, [user, navigate, next]);
+
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem('hrms_signed_out_reason');
+      if (reason) { setNotice(reason); sessionStorage.removeItem('hrms_signed_out_reason'); }
+    } catch (_) { /* private mode */ }
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -58,6 +67,7 @@ export default function Login() {
     <AuthLayout title="Sign in to JPK HRMS" subtitle="Use your work email or employee code and your password.">
       <form className="jpk-auth-form" onSubmit={submit} noValidate>
         {error && <div className="jpk-auth-alert" role="alert"><Icon name="CircleAlert" size={16} /><span>{error}</span></div>}
+        {!error && notice && <div className="jpk-auth-alert" role="status"><Icon name="Lock" size={16} /><span>{notice}</span></div>}
         <label className="jpk-field">
           <span>Email or employee code</span>
           <input

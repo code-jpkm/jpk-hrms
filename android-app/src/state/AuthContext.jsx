@@ -10,6 +10,8 @@ export function AuthProvider({ children }) {
   const [booting, setBooting] = useState(true); // first start only (splash screen stays up)
   const [checking, setChecking] = useState(false); // slow first start or "Try again": waiting screen
   const [offline, setOffline] = useState(false);
+  // Why this phone was signed out (the administrator, or a blocked phone): shown on the sign-in screen.
+  const [notice, setNotice] = useState('');
 
   const loadMe = useCallback(async (opts) => {
     const data = await get('/auth/me', opts);
@@ -47,8 +49,9 @@ export function AuthProvider({ children }) {
 
   useEffect(() => { boot({ first: true }); }, [boot]);
 
-  useEffect(() => onAuthEvent(async (type) => {
+  useEffect(() => onAuthEvent(async (type, info) => {
     if (type === 'unauthorized') {
+      if (['SESSION_ENDED', 'DEVICE_BLOCKED'].includes(info?.code) && info.message) setNotice(info.message);
       await setToken(null);
       setUser(null);
       setEmployee(null);
@@ -60,6 +63,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async ({ identifier, password, captchaToken, captchaAnswer }) => {
     const data = await post('/auth/login', { identifier, password, captchaToken, captchaAnswer });
+    setNotice('');
     await setToken(data.token);
     setUser(data.user);
     await loadMe().catch(() => {});
@@ -75,6 +79,9 @@ export function AuthProvider({ children }) {
   }, [loadMe]);
 
   const logout = useCallback(async () => {
+    // Ends this phone's sign-in on the server too (best effort, does not wait).
+    if (getToken()) post('/auth/logout', {}, { timeout: 10000 }).catch(() => {});
+    setNotice('');
     await setToken(null);
     setUser(null);
     setEmployee(null);
@@ -84,8 +91,8 @@ export function AuthProvider({ children }) {
   const retry = useCallback(() => boot(), [boot]);
   const reload = useCallback(() => loadMe(), [loadMe]);
   const value = useMemo(() => ({
-    user, employee, booting, checking, offline, login, logout, changePassword, reload, retry
-  }), [user, employee, booting, checking, offline, login, logout, changePassword, reload, retry]);
+    user, employee, booting, checking, offline, notice, login, logout, changePassword, reload, retry
+  }), [user, employee, booting, checking, offline, notice, login, logout, changePassword, reload, retry]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -35,7 +35,22 @@ userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('password') || !this.password) return next();
   this.password = await bcrypt.hash(this.password, 12);
   this.passwordChangedAt = new Date();
+  this.$locals.passwordChanged = !this.isNew;
   next();
+});
+
+// A new password (own change, forgot password, new login details from HR) signs
+// the login out of every other device, so Logins & devices shows it at once.
+userSchema.post('save', async function endOtherSessions(doc) {
+  if (!doc.$locals?.passwordChanged) return;
+  doc.$locals.passwordChanged = false;
+  try {
+    const { endSessions } = require('../services/loginSessionService');
+    const keep = doc.$locals.keepSid;
+    await endSessions({ userId: doc._id, ...(keep ? { sid: { $ne: keep } } : {}) }, { reason: 'PASSWORD_CHANGED' });
+  } catch (_) {
+    // The old tokens are refused anyway (middleware/auth: passwordChangedAt).
+  }
 });
 
 userSchema.methods.comparePassword = function comparePassword(candidate) {

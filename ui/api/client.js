@@ -13,6 +13,23 @@ export function setToken(token) {
   else localStorage.removeItem('hrms_token');
 }
 
+/**
+ * This browser's own id, made once and kept: the server lists sign-ins by
+ * device, and the Super Admin can sign a device out or block it.
+ */
+export function deviceId() {
+  try {
+    let id = localStorage.getItem('hrms_device_id');
+    if (!id || !/^[A-Za-z0-9_-]{8,80}$/.test(id)) {
+      id = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+      localStorage.setItem('hrms_device_id', id);
+    }
+    return id;
+  } catch (_) {
+    return '';
+  }
+}
+
 function loadingMessageFor(method, path) {
   if (path.includes('/shifts/assign')) return 'Assigning shift and recalculating attendance…';
   if (/\/shifts$/.test(path) && method === 'POST') return 'Creating shift…';
@@ -59,6 +76,8 @@ export async function api(path, options = {}) {
   if (fetchOptions.body && !(fetchOptions.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const device = deviceId();
+  if (device) { headers['X-Device-Id'] = device; headers['X-Client'] = 'hrms-web'; }
 
   const toastId = showToast ? toast.loading(loadingMessage || loadingMessageFor(method, path), { duration: Infinity }) : null;
   let res;
@@ -84,7 +103,7 @@ export async function api(path, options = {}) {
     // An expired or revoked session: let AuthContext sign the person out once,
     // instead of every button failing until they reload the page.
     if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) {
-      window.dispatchEvent(new CustomEvent('hrms:unauthorized'));
+      window.dispatchEvent(new CustomEvent('hrms:unauthorized', { detail: { message, code: details && typeof details === 'object' ? details.code : undefined } }));
     }
     // Signed in with a temporary password: the app asks for a new one first.
     if (res.status === 403 && details && details.code === 'PASSWORD_CHANGE_REQUIRED') {

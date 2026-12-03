@@ -5,6 +5,7 @@ const { jwtSecret } = require('../config/env');
 const User = require('../models/User');
 const Employee = require('../models/Employee');
 const signedIn = require('../services/authCache');
+const { checkSession, endSessions, sidOf } = require('../services/loginSessionService');
 
 /**
  * The user and their employee record, from the short cache when possible
@@ -45,8 +46,12 @@ const auth = asyncHandler(async (req, res, next) => {
   if (!user || user.status !== 'ACTIVE') throw new ApiError(401, 'User not active');
   // A password change (or new login details from HR) signs out every older session.
   if (user.passwordChangedAt && payload.iat && payload.iat * 1000 < new Date(user.passwordChangedAt).getTime() - 2000) {
+    endSessions({ sid: sidOf(payload, token) }, { reason: 'PASSWORD_CHANGED' }).catch(() => {});
     throw new ApiError(401, 'Your password was changed. Please sign in again.', { code: 'PASSWORD_CHANGED' });
   }
+  // This device's sign-in must still be on: the Super Admin can sign a device
+  // out or block it (services/loginSessionService.js).
+  await checkSession(req, { payload, token, user });
   // Signed in with a temporary password: only the sign-in endpoints work until
   // the person chooses their own password.
   if (user.forcePasswordChange && !String(req.originalUrl || '').startsWith('/api/auth/')) {

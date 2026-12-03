@@ -35,6 +35,7 @@ router.post('/login', signInLimit, controller.login);
 router.post('/forgot-password', resetRequestLimit, controller.forgotPassword);
 router.post('/reset-password', signInLimit, controller.resetPassword);
 router.post('/change-password', auth, controller.changePassword);
+router.post('/logout', auth, controller.logout);
 router.get('/me', auth, controller.me);
 
 module.exports = router;

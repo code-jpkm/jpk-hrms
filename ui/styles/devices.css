@@ -1,0 +1,56 @@
+/* Access → Logins & devices (ui/views/access/LoginDevices.jsx) */
+.ld{margin-bottom:18px}
+.ld .premium-section-head{align-items:flex-start}
+.ld-refresh{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ld-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:6px 0 8px}
+.ld-views button{display:inline-flex;align-items:center;gap:6px}
+.ld-views button b{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:rgba(31,52,69,.08);font-size:11.5px;line-height:18px;text-align:center}
+.ld-views button.active b{background:rgba(255,255,255,.22)}
+.ld-summary{margin:0 0 12px;font-size:13px;color:#55555A;font-weight:600}
+.ld-empty{padding:18px 14px;border:1px dashed #D9D9DE;border-radius:10px;color:#6A6A6F;font-size:13px;text-align:center}
+.ld-people{display:grid;gap:12px;max-height:min(640px,72vh);overflow-y:auto;padding-right:2px}
+.ld-person{border:1px solid #E3E5E8;border-radius:12px;background:#FFFFFF;overflow:hidden}
+.ld-person>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#F7F8FA;border-bottom:1px solid #EDEEF0}
+.ld-person>header b{display:block;font-size:14px;color:#142330}
+.ld-person>header small{font-size:12px;color:#6A6A6F}
+.ld-person>header button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ld-devices{display:grid}
+.ld-device{display:grid;grid-template-columns:36px minmax(200px,1.6fr) minmax(110px,.7fr) minmax(130px,.8fr) auto;align-items:center;gap:10px 14px;padding:10px 14px;border-top:1px solid #F0F1F3}
+.ld-device:first-child{border-top:0}
+.ld-device.is-blocked{background:#FFF7F5}
+.ld-icon{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:#EEF2F6;color:#1F3445}
+.ld-device.is-active .ld-icon{background:#E6F5EC;color:#17633A}
+.ld-device.is-blocked .ld-icon{background:#FDE7E2;color:#B42318}
+.ld-name{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.ld-name b{font-size:13.5px;color:#142330;font-weight:700}
+.ld-name small{flex-basis:100%;font-size:12px;color:#6A6A6F}
+.ld-ip{display:grid;gap:1px;min-width:0}
+.ld-ip small{font-size:11px;color:#807F84;font-weight:600}
+.ld-ip b{font-size:13px;color:#142330;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-state{display:grid;gap:3px;justify-items:start}
+.ld-state small{font-size:11.5px;color:#9A4B12}
+.ld-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;background:#F0F1F3;color:#55555A;font-size:11.5px;font-style:normal;font-weight:700;white-space:nowrap}
+.ld-chip.is-on{background:#E6F5EC;color:#17633A}
+.ld-chip.is-blocked{background:#FDE7E2;color:#B42318}
+.ld-chip.is-you{background:#E8EEF7;color:#1F3445}
+.ld-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.ld-actions button{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;font-size:12.5px;white-space:nowrap}
+.ld button.danger{background:#FFFFFF;border:1px solid #F0B9A8;color:#B42318}
+.ld button.danger:hover{background:#FFF1EE}
+.ld-hint{margin:12px 0 0;font-size:12px;color:#807F84}
+.ld-dialog-back{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(20,35,48,.38)}
+.ld-dialog{width:min(460px,100%);padding:18px 18px 16px;border-radius:14px;background:#FFFFFF;box-shadow:0 24px 60px rgba(20,35,48,.28)}
+.ld-dialog h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:16px;color:#B42318}
+.ld-dialog p{margin:0 0 12px;font-size:13.5px;line-height:1.5;color:#3D3D41}
+.ld-reason{display:grid;gap:5px;font-size:12.5px;font-weight:600;color:#55555A}
+.ld-dialog-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.ld-dialog-buttons .danger{background:#B42318!important;border-color:#B42318!important;color:#FFFFFF!important}
+@media (max-width:760px){
+  .ld-tools{display:grid}
+  .ld-views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;border-radius:14px}
+  .ld-views button{justify-content:center;padding:8px 4px;border-radius:11px}
+  .ld-device{grid-template-columns:34px 1fr;align-items:start}
+  .ld-ip,.ld-state{grid-column:2}
+  .ld-actions{grid-column:1/-1;justify-content:flex-start}
+  .ld-person>header{flex-wrap:wrap}
+}

@@ -60,7 +60,12 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    function onUnauthorized() {
+    function onUnauthorized(e) {
+      // Signed out by the administrator, or a blocked device: the sign-in page says so.
+      const code = e?.detail?.code;
+      if (['SESSION_ENDED', 'DEVICE_BLOCKED'].includes(code) && e.detail.message) {
+        try { sessionStorage.setItem('hrms_signed_out_reason', e.detail.message); } catch (_) { /* private mode */ }
+      }
       setToken(null);
       setUser(null);
       setEmployee(null);
@@ -103,6 +108,8 @@ export function AuthProvider({ children }) {
 
   function logout() {
     setUnreachable(false);
+    // Ends this device's sign-in on the server too (best effort).
+    if (getToken()) post('/auth/logout', {}, { toast: false }).catch(() => {});
     setToken(null);
     setUser(null);
     setEmployee(null);

@@ -2,6 +2,8 @@ import React,{useEffect,useMemo,useState}from'react';
 import{Empty,ErrorBox,Field}from'../components/Ui.jsx';
 import{patch,post,remove}from'../api/client.js';
 import{useApi}from'../hooks/useApi.js';
+import{useAuth}from'../state/AuthContext.jsx';
+import LoginDevices from'./access/LoginDevices.jsx';
 
 const MODULE_GROUPS=[
  ['People',[['EMPLOYEES',['READ','CREATE','UPDATE','DELETE','MANAGE_LOGIN']],['HIERARCHY',['READ','MANAGE']],['PROBATION',['READ','MANAGE','APPROVE']]]],
@@ -17,6 +19,7 @@ const displayName=(u)=>u?.employee ? `${u.employee.firstName||''} ${u.employee.l
 const pretty=(v)=>String(v||'').replaceAll('_',' ');
 
 export default function AdminAccess(){
+ const{user:me}=useAuth();
  const{data:usersData,error:usersError,reload:reloadUsers}=useApi('/employees/users',[]);
  const{data:employeesData,error:employeesError}=useApi('/employees',[]);
  const{data:grantsData,error:grantsError,reload:reloadGrants}=useApi('/employees/access-grants',[]);
@@ -48,6 +51,7 @@ export default function AdminAccess(){
  return <div className="nexus-page access-v4">
    <section className="directory-hero premium-hero page-intro"><div><small>ROLE BASED ACCESS CONTROL</small><h1>Access Control</h1><p>Choose what each person can see and do in the HRMS, and whose records they can open.</p></div></section>
    <ErrorBox error={error||usersError||employeesError||grantsError}/>
+   {me?.role==='SUPER_ADMIN'&&<LoginDevices/>}
    <div className="admin-access-layout v4">
      <aside className="user-access-list v4"><div className="access-search-title"><div><small>PORTAL USERS</small><h2>Employees</h2></div><span>{users.length}</span></div><input placeholder="Search employee…" value={query} onChange={(e)=>setQuery(e.target.value)}/><div className="access-user-scroll">{filtered.map((u)=><button key={u._id} className={u._id===selectedUserId?'active':''} onClick={()=>setSelectedUserId(u._id)}><span className="avatar small-avatar">{initials(u)}</span><span><b>{displayName(u)}</b><small>{u.employee?.employeeCode||'No employee code'} · {u.employee?.department||'Department'}</small></span><em>{u.employee?.workLocation||'—'}</em></button>)}</div></aside>
 

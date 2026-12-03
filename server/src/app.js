@@ -103,6 +103,7 @@ const START = new Date().toISOString();
 // GET /api/_version, so the version endpoint can never drift from reality.
 const ROUTE_TABLE = [
   ['/api/auth', './routes/authRoutes'],
+  ['/api/sessions', './routes/sessionRoutes'],
   ['/api/dashboard', './routes/dashboardRoutes'],
   ['/api/employees', './routes/employeeRoutes'],
   ['/api/attendance', './routes/attendanceRoutes'],

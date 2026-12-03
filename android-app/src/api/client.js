@@ -1,8 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { requireOptionalNativeModule } from 'expo';
 import { apiBase } from '../config';
 
 const TOKEN_KEY = 'jpk_hrms_token';
+const DEVICE_KEY = 'jpk_hrms_device_id';
 let token = null;
+let device = null;
 const listeners = new Set();
 
 export async function loadToken() {
@@ -20,13 +25,51 @@ export function getToken() {
   return token;
 }
 
+/**
+ * Which phone this is: the Super Admin sees sign-ins by device and can sign one
+ * out or block it. On Android the id stays the same even when the app is
+ * reinstalled (the phone's Android ID for this app); otherwise a random id kept
+ * in the app.
+ */
+export async function loadDevice() {
+  if (device) return device;
+  let id = '';
+  try {
+    const native = Platform.OS === 'android' ? requireOptionalNativeModule('ExpoApplication') : null;
+    const androidId = String(native?.androidId || '').replace(/[^A-Za-z0-9]/g, '');
+    if (androidId.length >= 6) id = `a-${androidId}`;
+  } catch {
+    // no Android ID: use the saved id
+  }
+  if (!id) {
+    try {
+      id = (await AsyncStorage.getItem(DEVICE_KEY)) || '';
+      if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) {
+        id = `r-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
+        await AsyncStorage.setItem(DEVICE_KEY, id);
+      }
+    } catch {
+      id = '';
+    }
+  }
+  const pc = Platform.constants || {};
+  const brand = String(pc.Brand || pc.Manufacturer || '').trim();
+  const modelName = String(pc.Model || '').trim();
+  const model = brand && modelName && !modelName.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand[0].toUpperCase()}${brand.slice(1)} ${modelName}` : modelName;
+  const name = String(Constants.deviceName || '').trim();
+  const os = Platform.OS === 'android' ? `Android ${pc.Release || Platform.Version}` : Platform.OS === 'ios' ? `iOS ${Platform.Version}` : 'browser';
+  const label = [name, model && model.toLowerCase() !== name.toLowerCase() ? model : ''].filter(Boolean).join(' · ') || (Platform.OS === 'web' ? 'HRMS app' : 'Phone');
+  device = { id, name: `${label} (${os})` };
+  return device;
+}
+
 /** 'unauthorized' (signed out elsewhere) and 'password-change-required'. */
 export function onAuthEvent(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-function emit(type) {
-  listeners.forEach((fn) => fn(type));
+function emit(type, info) {
+  listeners.forEach((fn) => fn(type, info));
 }
 
 export class ApiError extends Error {
@@ -42,6 +85,8 @@ export class ApiError extends Error {
 export async function api(path, { method = 'GET', body, timeout = 25000, headers = {} } = {}) {
   const base = apiBase();
   if (!base) throw new ApiError('Set the HRMS server address first.', { code: 'NO_SERVER' });
+  const bearer = token;
+  const phone = device || (await loadDevice());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   let res;
@@ -51,7 +96,9 @@ export async function api(path, { method = 'GET', body, timeout = 25000, headers
       headers: {
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        // Names can have any letters: sent URL-encoded.
+        ...(phone?.id ? { 'X-Device-Id': phone.id, 'X-Device-Name': encodeURIComponent(phone.name), 'X-Client': `hrms-${Platform.OS}` } : {}),
         ...headers
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -76,10 +123,11 @@ export async function api(path, { method = 'GET', body, timeout = 25000, headers
   if (!res.ok) {
     const details = data?.details;
     const code = details && typeof details === 'object' && !Array.isArray(details) ? details.code : undefined;
-    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) emit('unauthorized');
-    if (res.status === 403 && code === 'PASSWORD_CHANGE_REQUIRED') emit('password-change-required');
     const message = data?.message
       || (res.status === 503 || res.status === 502 ? 'The HRMS server is starting up. Try again in a minute.' : `Request failed (${res.status})`);
+    // Signed out by the administrator or a blocked phone: the sign-in screen says why.
+    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) emit('unauthorized', { message, code });
+    if (res.status === 403 && code === 'PASSWORD_CHANGE_REQUIRED') emit('password-change-required');
     throw new ApiError(message, { status: res.status, code, details });
   }
   return data;

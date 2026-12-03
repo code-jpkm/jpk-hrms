@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Check, ClipboardCheck, X } from '../components/icons';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Check, ClipboardCheck, Search, X } from '../components/icons';
 import Screen from '../components/Screen';
 import { PageTopBar } from '../components/TopBar';
 import T from '../components/T';
@@ -10,9 +10,10 @@ import { Segmented } from '../components/Pickers';
 import { useApi } from '../hooks/useApi';
 import { post } from '../api/client';
 import { useAuth } from '../state/AuthContext';
-import { colors } from '../theme';
+import { colors, font, radius } from '../theme';
 import { formatDate, formatDay, formatTime } from '../utils/time';
 import { correctionLabel, leaveName } from '../utils/attendance';
+import { filterPeople } from '../utils/personSearch';
 
 const personName = (e) => `${e?.firstName || ''} ${e?.lastName || ''}`.trim() || 'Employee';
 const isMine = (r, employee) => String(r.employeeId?._id || r.employeeId) === String(employee?._id);
@@ -75,6 +76,8 @@ export default function ApprovalsScreen() {
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  // Find a person when many requests are waiting (name, code or department).
+  const [query, setQuery] = useState('');
 
   const leaveList = (leaves.data?.requests || []).filter((r) => r.status === 'PENDING' && !isMine(r, employee));
   const correctionList = (corrections.data?.requests || []).filter((r) => r.status === 'PENDING' && !isMine(r, employee));
@@ -102,7 +105,10 @@ export default function ApprovalsScreen() {
   }
 
   const loading = tab === 'leave' ? !leaves.data && !leaves.error : !corrections.data && !corrections.error;
-  const list = tab === 'leave' ? leaveList : correctionList;
+  const all = tab === 'leave' ? leaveList : correctionList;
+  const searching = query.trim() !== '';
+  const list = filterPeople(all, query, (r) => r.employeeId);
+  const showFind = !loading && (all.length > 5 || searching);
 
   return (
     <Screen header={<PageTopBar title="Approvals" subtitle="Requests from your team" />} onRefresh={() => { leaves.refresh(); corrections.refresh(); }} refreshing={leaves.refreshing || corrections.refreshing}>
@@ -110,9 +116,18 @@ export default function ApprovalsScreen() {
       <View style={{ height: 12 }} />
       {notice && <Notice tone={notice.ok ? 'ok' : 'warn'} style={{ marginBottom: 12 }}>{notice.text}</Notice>}
       {(tab === 'leave' ? leaves.error : corrections.error) && <Notice style={{ marginBottom: 12 }}>{(tab === 'leave' ? leaves.error : corrections.error).message}</Notice>}
+      {showFind && (
+        <View style={styles.search}>
+          <Search size={17} color={colors.faint} />
+          <TextInput value={query} onChangeText={setQuery} placeholder="Find a person: name or code" placeholderTextColor={colors.faint} style={styles.searchInput} autoCorrect={false} autoCapitalize="none" returnKeyType="search" accessibilityLabel="Find a person" />
+          {searching && <T v="small">{list.length} of {all.length}</T>}
+          {searching && <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search"><X size={16} color={colors.faint} /></Pressable>}
+        </View>
+      )}
       {loading ? <SkeletonCard lines={3} /> : list.length ? list.map((r) => (
         tab === 'leave' ? <LeaveCard key={r._id} r={r} onDecide={onDecide} /> : <CorrectionCard key={r._id} r={r} onDecide={onDecide} />
-      )) : <Card><Empty icon={ClipboardCheck} title="Nothing waiting" text={tab === 'leave' ? 'No leave requests need your decision.' : 'No corrections need your decision.'} /></Card>}
+      )) : searching && all.length ? <Card><Empty icon={Search} title="No one matches" text={`No request from “${query.trim()}”.`} /></Card>
+        : <Card><Empty icon={ClipboardCheck} title="Nothing waiting" text={tab === 'leave' ? 'No leave requests need your decision.' : 'No corrections need your decision.'} /></Card>}
 
       <Sheet
         visible={!!deciding}
@@ -132,5 +147,7 @@ export default function ApprovalsScreen() {
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   box: { marginTop: 12, backgroundColor: colors.gray50, borderRadius: 8, borderWidth: 1, borderColor: colors.line, padding: 10, gap: 3 },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 12 }
+  actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 12, height: 44, marginBottom: 12 },
+  searchInput: { flex: 1, fontFamily: font.regular, fontSize: 14, color: colors.ink, height: 44 }
 });

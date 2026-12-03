@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const { startSession, signOutHere, noteExpiry } = require('../services/loginSessionService');
 const bcrypt = require('bcryptjs');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/apiError');
@@ -17,9 +18,10 @@ const { employeeForSelf, isFingerprintOnly } = require('../services/attendanceMo
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 const GENERIC_LOGIN_ERROR = 'Wrong email / employee code or password';
 
-function signToken(user) {
+function signToken(user, sid) {
   return jwt.sign(
-    { sub: user._id, role: user.role, tenantId: user.tenantId },
+    // sid: this device's sign-in (LoginSession), so it can be signed out on its own.
+    { sub: user._id, role: user.role, tenantId: user.tenantId, ...(sid ? { sid } : {}) },
     env.jwtSecret,
     { expiresIn: env.jwtExpiresIn }
   );
@@ -101,12 +103,16 @@ exports.login = asyncHandler(async (req, res) => {
   }
   if (matched.status !== 'ACTIVE') throw new ApiError(403, 'Your HRMS access is disabled. Please contact HR.');
 
+  // Right password, but a device the Super Admin blocked for this login: refused (403).
+  const sid = await startSession(req, matched);
   await User.updateOne(
     { _id: matched._id },
     { $set: { lastLoginAt: now, failedLoginCount: 0, authProvider: 'PASSWORD' }, $unset: { lockedUntil: 1 } }
   );
   matched.lastLoginAt = now;
-  res.json({ token: signToken(matched), user: publicUser(matched) });
+  const token = signToken(matched, sid);
+  await noteExpiry(sid, jwt.decode(token)?.exp);
+  res.json({ token, user: publicUser(matched) });
 });
 
 exports.changePassword = asyncHandler(async (req, res) => {
@@ -122,10 +128,20 @@ exports.changePassword = asyncHandler(async (req, res) => {
   user.password = newPassword;
   user.forcePasswordChange = false;
   user.authProvider = 'PASSWORD';
+  // Every other device is signed out (models/User.js); this one stays signed in.
+  user.$locals.keepSid = req.loginSession?.sid;
   await user.save();
   // Other devices signed in with the old password are signed out (see middleware/auth);
   // this one gets a fresh token.
-  res.json({ message: 'Password changed', token: signToken(user), user: publicUser(user) });
+  const token = signToken(user, req.loginSession?.sid);
+  await noteExpiry(req.loginSession?.sid, jwt.decode(token)?.exp);
+  res.json({ message: 'Password changed', token, user: publicUser(user) });
+});
+
+// Signing out on this device ends its session, so the token stops working everywhere.
+exports.logout = asyncHandler(async (req, res) => {
+  await signOutHere(req);
+  res.json({ message: 'Signed out' });
 });
 
 exports.forgotPassword = asyncHandler(async (req, res) => {

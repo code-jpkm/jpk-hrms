@@ -10,7 +10,7 @@ import { colors } from '../../theme';
 import { serverUrl } from '../../config';
 
 export default function LoginScreen({ navigation }) {
-  const { login } = useAuth();
+  const { login, notice } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [captcha, setCaptcha] = useState({ token: '', answer: '', required: true });
@@ -43,6 +43,7 @@ export default function LoginScreen({ navigation }) {
     <AuthLayout title="Sign in to JPK HRMS" subtitle="Use your work email or employee code and your password." onServer={() => navigation.navigate('Server')}>
       <View style={{ gap: 13 }}>
         {!!error && <Notice>{error}</Notice>}
+        {!error && !!notice && <Notice>{notice}</Notice>}
         <Field label="Email or employee code">
           <Input value={identifier} onChangeText={setIdentifier} autoCapitalize="none" autoCorrect={false} autoComplete="username" textContentType="username" keyboardType="email-address" placeholder="name@company.com or JPK001" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
         </Field>
