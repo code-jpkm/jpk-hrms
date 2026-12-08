@@ -13,6 +13,16 @@ export function setToken(token) {
   else localStorage.removeItem('hrms_token');
 }
 
+/** Who a token belongs to (its user id), without checking it: the server does that. */
+export function tokenUser(token) {
+  try {
+    const part = String(token || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(part)).sub || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * This browser's own id, made once and kept: the server lists sign-ins by
  * device, and the Super Admin can sign a device out or block it.
@@ -87,6 +97,10 @@ export async function api(path, options = {}) {
     if (showToast) toast.error(errorMessage || 'Could not reach the HRMS server. Check your connection and try again.', { id: toastId, duration: 5200 });
     throw error;
   }
+  // Stay signed in: the server renews a token once it is a day old. Kept only
+  // if this browser still holds the token the request was sent with.
+  const renewed = res.headers.get('X-HRMS-Token');
+  if (renewed && token && getToken() === token) setToken(renewed);
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
@@ -101,8 +115,10 @@ export async function api(path, options = {}) {
     }
     if (res.status === 429) message = 'Too many requests. Wait a few seconds and try again.';
     // An expired or revoked session: let AuthContext sign the person out once,
-    // instead of every button failing until they reload the page.
-    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) {
+    // instead of every button failing until they reload the page. Only for the
+    // token this browser still holds: a late answer to a request sent with an
+    // older token (before a renewal or a password change) signs nobody out.
+    if (res.status === 401 && token && getToken() === token && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) {
       window.dispatchEvent(new CustomEvent('hrms:unauthorized', { detail: { message, code: details && typeof details === 'object' ? details.code : undefined } }));
     }
     // Signed in with a temporary password: the app asks for a new one first.

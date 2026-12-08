@@ -9,6 +9,8 @@
  * browsers send none: they are told apart by their browser details ("ua-…").
  */
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 const ApiError = require('../utils/apiError');
 const LoginSession = require('../models/LoginSession');
 const BlockedDevice = require('../models/BlockedDevice');
@@ -131,6 +133,30 @@ async function noteExpiry(sid, expSeconds) {
 }
 
 const sidOf = (payload, token) => payload?.sid || `legacy-${sha(token)}`;
+
+/** The sign-in token: sid is this device's session, so it can be signed out on its own. */
+function signToken(user, sid) {
+  return jwt.sign(
+    { sub: user._id, role: user.role, tenantId: user.tenantId, ...(sid ? { sid } : {}) },
+    env.jwtSecret,
+    { expiresIn: env.jwtExpiresIn }
+  );
+}
+
+// A token in use is swapped for a fresh one once it is a day old, so a sign-in
+// never runs out while the person keeps using the HRMS (website or app).
+const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
+const RENEWED_HEADER = 'X-HRMS-Token';
+
+function renewIfOld(req, res, { payload, user }) {
+  const sid = req.loginSession?.sid;
+  if (!sid || !payload?.iat || res.headersSent) return null;
+  if (Date.now() - payload.iat * 1000 < RENEW_AFTER_MS) return null;
+  const fresh = signToken(user, sid);
+  res.set(RENEWED_HEADER, fresh);
+  noteExpiry(sid, jwt.decode(fresh)?.exp).catch(() => {});
+  return fresh;
+}
 
 /**
  * Every signed-in request: the session must not have ended. Tokens from before
@@ -292,5 +318,6 @@ async function unblockDevice({ tenantId, userId, deviceId }) {
 
 module.exports = {
   deviceFromRequest, describeAgent, clientIp, startSession, checkSession, endSessions, signOutHere,
-  listDevices, blockDevice, unblockDevice, isBlocked, sidOf, noteExpiry, sessionCache, BLOCKED_MESSAGE
+  listDevices, blockDevice, unblockDevice, isBlocked, sidOf, noteExpiry, sessionCache, BLOCKED_MESSAGE,
+  signToken, renewIfOld, RENEWED_HEADER, RENEW_AFTER_MS
 };

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, post, setToken, getToken } from '../api/client.js';
+import { api, post, setToken, getToken, tokenUser } from '../api/client.js';
 
 const AuthContext = createContext(null);
 
@@ -78,6 +78,8 @@ export function AuthProvider({ children }) {
     function onStorage(e) {
       if (e.key !== 'hrms_token') return;
       if (!e.newValue) onUnauthorized();
+      // The same person's token renewed in another tab: nothing to do.
+      else if (e.oldValue && tokenUser(e.oldValue) && tokenUser(e.oldValue) === tokenUser(e.newValue)) return;
       else window.location.reload();
     }
     window.addEventListener('hrms:unauthorized', onUnauthorized);

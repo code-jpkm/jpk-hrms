@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { startSession, signOutHere, noteExpiry } = require('../services/loginSessionService');
+const { startSession, signOutHere, noteExpiry, signToken } = require('../services/loginSessionService');
 const bcrypt = require('bcryptjs');
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/apiError');
@@ -17,15 +17,6 @@ const { employeeForSelf, isFingerprintOnly } = require('../services/attendanceMo
 // wrong password (no "this email exists" timing hint).
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 const GENERIC_LOGIN_ERROR = 'Wrong email / employee code or password';
-
-function signToken(user, sid) {
-  return jwt.sign(
-    // sid: this device's sign-in (LoginSession), so it can be signed out on its own.
-    { sub: user._id, role: user.role, tenantId: user.tenantId, ...(sid ? { sid } : {}) },
-    env.jwtSecret,
-    { expiresIn: env.jwtExpiresIn }
-  );
-}
 
 function publicUser(user) {
   return user.toJSON ? user.toJSON() : { ...user, password: undefined };

@@ -48,7 +48,7 @@ app.use(cors((req, callback) => {
   const origin = req.headers.origin;
   // Native apps and server-to-server clients do not send an Origin header.
   if (!origin || sameOrigin(req, origin) || env.clientUrls.includes('*') || env.clientUrls.includes(origin)) {
-    return callback(null, { origin: true, credentials: true });
+    return callback(null, { origin: true, credentials: true, exposedHeaders: ['X-HRMS-Token'] });
   }
   const error = new Error(`CORS blocked origin: ${origin}. Add it to CLIENT_URLS on the server.`);
   error.statusCode = 403;

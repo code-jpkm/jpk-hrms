@@ -115,6 +115,10 @@ export async function api(path, { method = 'GET', body, timeout = 25000, headers
   } finally {
     clearTimeout(timer);
   }
+  // Stay signed in: the server renews a token once it is a day old. Kept only if
+  // the app still holds the token this request was sent with.
+  const renewed = res.headers.get('x-hrms-token');
+  if (renewed && bearer && token === bearer) await setToken(renewed);
 
   let data = null;
   const text = await res.text();
@@ -126,7 +130,9 @@ export async function api(path, { method = 'GET', body, timeout = 25000, headers
     const message = data?.message
       || (res.status === 503 || res.status === 502 ? 'The HRMS server is starting up. Try again in a minute.' : `Request failed (${res.status})`);
     // Signed out by the administrator or a blocked phone: the sign-in screen says why.
-    if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) emit('unauthorized', { message, code });
+    // Only for the token the app still holds: a late answer to a request sent with
+    // an older token (before a renewal or a password change) signs nobody out.
+    if (res.status === 401 && bearer && token === bearer && !path.startsWith('/auth/login') && !path.startsWith('/auth/change-password')) emit('unauthorized', { message, code });
     if (res.status === 403 && code === 'PASSWORD_CHANGE_REQUIRED') emit('password-change-required');
     throw new ApiError(message, { status: res.status, code, details });
   }

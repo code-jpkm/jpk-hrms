@@ -5,7 +5,7 @@ const { jwtSecret } = require('../config/env');
 const User = require('../models/User');
 const Employee = require('../models/Employee');
 const signedIn = require('../services/authCache');
-const { checkSession, endSessions, sidOf } = require('../services/loginSessionService');
+const { checkSession, renewIfOld } = require('../services/loginSessionService');
 
 /**
  * The user and their employee record, from the short cache when possible
@@ -44,9 +44,12 @@ const auth = asyncHandler(async (req, res, next) => {
   }
   const { user, employee } = await whoIs(payload);
   if (!user || user.status !== 'ACTIVE') throw new ApiError(401, 'User not active');
-  // A password change (or new login details from HR) signs out every older session.
+  // A password change (or new login details from HR) signs out every older token.
+  // The other devices' sessions were already ended when the password was saved
+  // (models/User.js). This device's session is NOT ended here: after "change
+  // password" its new token carries the same session, and a late request still
+  // using the old token must not sign the person out.
   if (user.passwordChangedAt && payload.iat && payload.iat * 1000 < new Date(user.passwordChangedAt).getTime() - 2000) {
-    endSessions({ sid: sidOf(payload, token) }, { reason: 'PASSWORD_CHANGED' }).catch(() => {});
     throw new ApiError(401, 'Your password was changed. Please sign in again.', { code: 'PASSWORD_CHANGED' });
   }
   // This device's sign-in must still be on: the Super Admin can sign a device
@@ -57,6 +60,9 @@ const auth = asyncHandler(async (req, res, next) => {
   if (user.forcePasswordChange && !String(req.originalUrl || '').startsWith('/api/auth/')) {
     throw new ApiError(403, 'Choose your own password first.', { code: 'PASSWORD_CHANGE_REQUIRED' });
   }
+  // Stay signed in: a token more than a day old comes back renewed in the
+  // X-HRMS-Token header (same session), and the website and app keep it.
+  renewIfOld(req, res, { payload, user });
   // Lightweight presence heartbeat. Any normal authenticated activity keeps the
   // employee directory's Online / Last active indicator fresh without a noisy
   // write on every request.

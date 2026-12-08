@@ -36,7 +36,12 @@ module.exports = {
   jwtSecret: jwtSecretRaw || 'dev_secret_change_me',
   // Missing, an example value, or too short to be safe.
   jwtSecretIsDefault: !jwtSecretRaw || EXAMPLE_SECRETS.has(jwtSecretRaw.toLowerCase()) || jwtSecretRaw.length < 24,
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  // How long a sign-in works without being used. Was 7 days, which signed
+  // everyone out once a week; a token in use is also renewed every day
+  // (services/loginSessionService.js: renewIfOld), so people stay signed in
+  // until they sign out, change their password, or the Super Admin signs
+  // their device out.
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '365d',
   appUrl,
   // Kept under the old names so every existing caller keeps working.
   clientUrl: appUrl,

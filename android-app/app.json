@@ -3,7 +3,7 @@
     "name": "JPK HRMS",
     "slug": "hrms-mobile-v7",
     "owner": "sm009",
-    "version": "27.0.0",
+    "version": "27.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -15,14 +15,14 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "hrms.jpk",
-      "buildNumber": "27",
+      "buildNumber": "28",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "JPK HRMS uses your location only when you check in or check out."
       }
     },
     "android": {
       "package": "hrms.jpk",
-      "versionCode": 27,
+      "versionCode": 28,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"

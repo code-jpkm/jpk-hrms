@@ -1,6 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { get, getToken, loadToken, onAuthEvent, post, setToken } from '../api/client';
 import { loadServer } from '../config';
+
+// The app stays signed in. Only after an app update (a new version in app.json)
+// does everyone sign in once more.
+const RELEASE_KEY = 'jpk_hrms_signed_in_version';
+const APP_VERSION = String(Constants.expoConfig?.version || '');
+const UPDATED_NOTICE = 'The app was updated. Please sign in once more.';
+
+async function updatedSinceSignIn() {
+  if (!APP_VERSION) return false;
+  const signedInOn = await AsyncStorage.getItem(RELEASE_KEY).catch(() => null);
+  return signedInOn !== APP_VERSION;
+}
 
 const AuthContext = createContext(null);
 
@@ -29,7 +43,13 @@ export function AuthProvider({ children }) {
     try {
       if (first) await loadServer();
       const saved = first ? await loadToken() : getToken();
-      if (saved) await loadMe({ timeout: 75000 });
+      if (saved && first && (await updatedSinceSignIn())) {
+        await setToken(null);
+        setUser(null);
+        setNotice(UPDATED_NOTICE);
+      } else if (saved) {
+        await loadMe({ timeout: 75000 });
+      }
       setOffline(false);
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
@@ -65,6 +85,7 @@ export function AuthProvider({ children }) {
     const data = await post('/auth/login', { identifier, password, captchaToken, captchaAnswer });
     setNotice('');
     await setToken(data.token);
+    if (APP_VERSION) await AsyncStorage.setItem(RELEASE_KEY, APP_VERSION).catch(() => {});
     setUser(data.user);
     await loadMe().catch(() => {});
     return data;
