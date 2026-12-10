@@ -1,7 +1,9 @@
 /**
  * Attendance reports for HR, as Excel and PDF:
- *   - the month for everyone (one row per person, one column per day, totals),
- *     with every day's in / out time and phone location in the Excel file;
+ *   - attendance for any dates (a month, or from–to up to 62 days), for office,
+ *     factory or both, and everyone or only the people ticked: one row per
+ *     person, one column per day, totals, with every day's in / out time and
+ *     phone location in the Excel file;
  *   - who left before their shift ended (more than N minutes, at least M times),
  *     with each day: shift end, actual out time and minutes early.
  *
@@ -27,6 +29,9 @@ const { punchLocations, locationLabel } = require('../utils/punchLocation');
 const { workbookBuffer, columnLetter } = require('../utils/xlsxWriter');
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Longest date range one report covers (two months). */
+const MAX_DAYS = 62;
 const PLACES = { ALL: 'Office and factory', OFFICE: 'Office', FACTORY: 'Factory' };
 const WORK_PLACE = { OFFICE: 'Office', FACTORY: 'Factory', BOTH: 'Office and factory' };
 const workPlace = (value) => WORK_PLACE[value] || value || '';
@@ -87,6 +92,46 @@ function checkMonth(month) {
   return month;
 }
 
+/** "YYYY-MM-DD" → that day (server-local midnight, as monthRange does), or null. */
+function dayFromKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return dateKey(d) === key ? d : null;
+}
+
+const shortDate = (d, withYear) => `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}${withYear ? ` ${d.getFullYear()}` : ''}`;
+
+/** "1 Dec – 10 Dec 2026", "26 Dec 2026 – 5 Jan 2027", "10 Dec 2026". */
+function rangeTitle(a, b) {
+  if (dateKey(a) === dateKey(b)) return shortDate(a, true);
+  return `${shortDate(a, a.getFullYear() !== b.getFullYear())} – ${shortDate(b, true)}`;
+}
+
+/**
+ * The days a report covers: a month ("YYYY-MM"), or from–to ("YYYY-MM-DD"),
+ * at most MAX_DAYS days. A from–to that is exactly one month reads as that month.
+ */
+function reportRange({ month, from, to } = {}) {
+  if (!from && !to) {
+    checkMonth(month);
+    const r = monthRange(month);
+    return { from: r.from, to: r.to, fromKey: dateKey(r.from), toKey: dateKey(r.to), month, wholeMonth: true, label: monthTitle(month), days: eachDate(r.from, r.to).length };
+  }
+  const first = dayFromKey(from);
+  const last = dayFromKey(to);
+  if (!first || !last) throw new ApiError(400, 'Choose the dates: from and to (YYYY-MM-DD).');
+  if (last < first) throw new ApiError(400, 'The "To" date is before the "From" date.');
+  const days = eachDate(first, last).length;
+  if (days > MAX_DAYS) throw new ApiError(400, `Choose up to ${MAX_DAYS} days at a time (these dates are ${days} days).`);
+  const fromKey = dateKey(first);
+  const toKey = dateKey(last);
+  const monthEnd = new Date(last.getFullYear(), last.getMonth() + 1, 0).getDate();
+  const wholeMonth = first.getDate() === 1 && fromKey.slice(0, 7) === toKey.slice(0, 7) && last.getDate() === monthEnd;
+  const asMonth = wholeMonth ? fromKey.slice(0, 7) : null;
+  return { from: first, to: endOfDay(last), fromKey, toKey, month: asMonth, wholeMonth, label: wholeMonth ? monthTitle(asMonth) : rangeTitle(first, last), days };
+}
+
 /** h:mm from minutes ("8:47"). */
 function hoursLabel(minutes) {
   const m = Math.max(0, Math.round(Number(minutes) || 0));
@@ -120,17 +165,54 @@ function weeklyOffOn(shift, dayStart) {
   return days.includes(dayStart.getDay());
 }
 
-/** Everything both reports need for one month and the people in scope. */
-async function loadMonth({ tenantId, employeeIds, month, location }) {
-  const { from, to } = monthRange(month);
+/**
+ * The people a report covers: in scope, at the chosen place (office or factory
+ * also brings people who work at both), joined by the last day, and — if they
+ * have left — only when they have attendance in these dates. `only` narrows it
+ * to the people ticked on the Reports tab.
+ */
+async function peopleIn({ tenantId, employeeIds, range, location, only = null }) {
   const place = placeOf(location);
-  const query = { tenantId, _id: { $in: employeeIds } };
+  let ids = (employeeIds || []).map(String);
+  if (only) {
+    const wanted = new Set(only.map(String));
+    ids = ids.filter((id) => wanted.has(id));
+  }
+  const query = { tenantId, _id: { $in: ids } };
   if (place !== 'ALL') query.workLocation = { $in: [place, 'BOTH'] };
   const people = await Employee.find(query)
     .select('employeeCode firstName lastName department designation workLocation dateOfJoining status')
     .lean();
-  const joined = people.filter((e) => !(e.dateOfJoining && startOfDay(e.dateOfJoining) > to));
-  const ids = joined.map((e) => e._id);
+  const joined = people.filter((e) => !(e.dateOfJoining && startOfDay(e.dateOfJoining) > range.to));
+  const leftIds = joined.filter((e) => e.status === 'OFFBOARDED').map((e) => e._id);
+  const withDays = leftIds.length
+    ? new Set((await Attendance.distinct('employeeId', { tenantId, employeeId: { $in: leftIds }, date: { $gte: range.from, $lte: range.to } })).map(String))
+    : new Set();
+  return joined
+    .filter((e) => e.status !== 'OFFBOARDED' || withDays.has(String(e._id)))
+    .sort((a, b) => String(a.employeeCode).localeCompare(String(b.employeeCode), 'en', { numeric: true }));
+}
+
+/** The people the Reports tab lists (all ticked at first) for a place and dates. */
+async function reportPeople({ tenantId, employeeIds, range, location }) {
+  const people = await peopleIn({ tenantId, employeeIds, range, location });
+  return people.map((e) => ({
+    employeeId: String(e._id),
+    employeeCode: e.employeeCode,
+    name: personName(e),
+    department: e.department || '',
+    designation: e.designation || '',
+    workLocation: e.workLocation || '',
+    left: e.status === 'OFFBOARDED'
+  }));
+}
+
+/** Everything the reports need for the dates and the people in scope. */
+async function loadRange({ tenantId, employeeIds, range, location, only = null }) {
+  const { from, to } = range;
+  const place = placeOf(location);
+  const employees = await peopleIn({ tenantId, employeeIds, range, location: place, only });
+  const ids = employees.map((e) => e._id);
   const [policy, tenant, records, assignments, defaultShift, holidays, leaves, permissions, regularizations] = await Promise.all([
     getPolicy(tenantId),
     Tenant.findById(tenantId).select('name').lean(),
@@ -168,18 +250,15 @@ async function loadMonth({ tenantId, employeeIds, month, location }) {
     leavesBy.get(key).push(l);
   }
   const permitted = new Set([...permissions, ...regularizations].map((p) => `${p.employeeId}:${dateKey(startOfDay(p.date))}`));
-  const monthHolidays = holidays
+  const rangeHolidays = holidays
     .filter((h) => !h.optional)
     .map((h) => ({ ...h, key: holidayDateKey(h) }))
-    .filter((h) => h.key.startsWith(month));
-
-  // Leave people out only if they left and have nothing this month.
-  const employees = joined
-    .filter((e) => e.status !== 'OFFBOARDED' || recordsBy.has(String(e._id)))
-    .sort((a, b) => String(a.employeeCode).localeCompare(String(b.employeeCode), 'en', { numeric: true }));
+    .filter((h) => h.key >= range.fromKey && h.key <= range.toKey);
 
   return {
-    month,
+    month: range.month,
+    range,
+    label: range.label,
     from,
     to,
     place,
@@ -190,7 +269,7 @@ async function loadMonth({ tenantId, employeeIds, month, location }) {
     assignmentsBy,
     leavesBy,
     permitted,
-    holidays: monthHolidays,
+    holidays: rangeHolidays,
     defaultShift,
     days: eachDate(from, to).map((d) => startOfDay(d))
   };
@@ -245,10 +324,14 @@ function resolveDay(data, employee, dayStart, today) {
   };
 }
 
-/** The month for everyone: day codes, totals and each day's details. */
+/** The month for everyone (the older Reports tab and links): see attendanceReport. */
 async function monthlyReport({ tenantId, employeeIds, month, location }) {
-  checkMonth(month);
-  const data = await loadMonth({ tenantId, employeeIds, month, location });
+  return attendanceReport({ tenantId, employeeIds, range: reportRange({ month }), location });
+}
+
+/** Attendance for the dates and people: day codes, totals and each day's details. */
+async function attendanceReport({ tenantId, employeeIds, range, location, only = null }) {
+  const data = await loadRange({ tenantId, employeeIds, range, location, only });
   const today = companyToday();
   const rows = data.employees.map((employee) => {
     const days = data.days.map((d) => resolveDay(data, employee, d, today));
@@ -279,7 +362,7 @@ async function earlyLeaveReport({ tenantId, employeeIds, month, location, minMin
   checkMonth(month);
   const min = Math.max(0, Math.min(600, Number(minMinutes) || 0));
   const times = Math.max(1, Math.min(31, Math.round(Number(minTimes) || 1)));
-  const data = await loadMonth({ tenantId, employeeIds, month, location });
+  const data = await loadRange({ tenantId, employeeIds, range: reportRange({ month }), location });
   const people = [];
   for (const employee of data.employees) {
     const records = [...(data.recordsBy.get(String(employee._id))?.values() || [])].sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -323,7 +406,13 @@ async function earlyLeaveReport({ tenantId, employeeIds, month, location, minMin
 /* ------------------------------------------------------------------ Excel */
 
 function title(report, what) {
-  return `${what} · ${monthTitle(report.month)} · ${PLACES[report.place]}`;
+  return `${what} · ${report.label} · ${PLACES[report.place]}`;
+}
+
+/** Day column heads: "1 Tue", or "26 Nov Wed" when the dates cross a month. */
+function dayHead(report, d) {
+  const crossesMonth = report.range.fromKey.slice(0, 7) !== report.range.toKey.slice(0, 7);
+  return `${d.getDate()}${crossesMonth ? ` ${MONTH_SHORT[d.getMonth()]}` : ''} ${WEEKDAY[d.getDay()]}`;
 }
 
 function generatedLine(report) {
@@ -332,7 +421,8 @@ function generatedLine(report) {
 }
 
 function monthlyReportXlsx(report) {
-  const dayHeads = report.days.map((d) => `${d.getDate()} ${WEEKDAY[d.getDay()]}`);
+  const dayHeads = report.days.map((d) => dayHead(report, d));
+  const crossesMonth = report.range.fromKey.slice(0, 7) !== report.range.toKey.slice(0, 7);
   const totalHeads = ['Present', 'Half day', 'Absent', 'Leave', 'WFH', 'Holiday', 'Weekly off', 'Late (days)', 'Left early (days)', 'Out time missing', 'LOP days', 'Hours worked'];
   const head = ['Code', 'Name', 'Department', 'Location', ...dayHeads, ...totalHeads];
   const muster = [
@@ -377,9 +467,9 @@ function monthlyReportXlsx(report) {
   }
   return workbookBuffer([
     {
-      name: 'Month',
+      name: report.range.wholeMonth ? 'Month' : 'Attendance',
       rows: muster,
-      widths: [10, 24, 16, 9, ...report.days.map(() => 7), 8, 8, 8, 7, 6, 8, 10, 10, 15, 15, 9, 12],
+      widths: [10, 24, 16, 9, ...report.days.map(() => (crossesMonth ? 10 : 7)), 8, 8, 8, 7, 6, 8, 10, 10, 15, 15, 9, 12],
       merges: ['A1:N1', 'A2:N2'],
       filter: `A4:${lastCol}${4 + report.rows.length}`
     },
@@ -465,7 +555,11 @@ function cellText(doc, text, x, y, w, { align = 'left', bold = false, color = NA
   doc.text(value, x + 2, y, { width: room, align, lineBreak: false });
 }
 
-/** The month grid on A3 landscape pages, with the key on the last page. */
+/**
+ * The grid on A3 landscape pages, with the key on the last page. More than 31
+ * days are split into blocks of up to 31 day columns; the totals are on the
+ * last block.
+ */
 function writeMonthlyReportPdf(report, stream) {
   const doc = new PDFDocument({ size: 'A3', layout: 'landscape', margin: 24, info: { Title: title(report, 'Attendance report') } });
   doc.pipe(stream);
@@ -475,55 +569,72 @@ function writeMonthlyReportPdf(report, stream) {
   const codeW = 46;
   const nameW = 120;
   const totalW = 27;
-  const dayW = Math.min(26, (width - codeW - nameW - totals.length * totalW) / report.days.length);
   const rowH = 13;
+  const crossesMonth = report.range.fromKey.slice(0, 7) !== report.range.toKey.slice(0, 7);
   const offDays = new Set(report.days.filter((d) => d.getDay() === 0 || report.holidays.some((h) => h.key === dateKey(d) && (h.location || 'ALL') === 'ALL')).map((d) => dateKey(d)));
+  const blocks = [];
+  for (let i = 0; i < report.days.length; i += 31) blocks.push([i, Math.min(i + 31, report.days.length)]);
   let page = 1;
-  const sub = `${generatedLine(report)} · ${report.rows.length} ${report.rows.length === 1 ? 'person' : 'people'} · Key on the last page`;
+  const heading = title(report, 'Attendance report');
+  const baseSub = `${generatedLine(report)} · ${report.rows.length} ${report.rows.length === 1 ? 'person' : 'people'} · Key on the last page`;
+  let y = 0;
 
-  const columnsHead = (y) => {
-    let x = m;
-    doc.rect(m, y, width, rowH * 2).fill(SOFT);
-    cellText(doc, 'Code', x, y + 8, codeW, { bold: true }); x += codeW;
-    cellText(doc, 'Name', x, y + 8, nameW, { bold: true }); x += nameW;
-    for (const d of report.days) {
-      const off = offDays.has(dateKey(d));
-      cellText(doc, d.getDate(), x, y + 2, dayW, { align: 'center', bold: true, color: off ? ORANGE : NAVY });
-      cellText(doc, WEEKDAY[d.getDay()].slice(0, 2), x, y + 13, dayW, { align: 'center', color: GREY, size: 6.4 });
-      x += dayW;
-    }
-    for (const [label] of totals) { cellText(doc, label, x, y + 8, totalW, { align: 'center', bold: true }); x += totalW; }
-    return y + rowH * 2;
-  };
-
-  let y = pdfHeader(doc, report, title(report, 'Attendance report'), sub);
-  y = columnsHead(y);
-  report.rows.forEach(({ employee, days, totals: t }, index) => {
-    if (y + rowH > doc.page.height - m - 12) {
+  blocks.forEach(([first, last], blockIndex) => {
+    const withTotals = blockIndex === blocks.length - 1;
+    const days = report.days.slice(first, last);
+    const dayW = Math.min(26, (width - codeW - nameW - (withTotals ? totals.length * totalW : 0)) / days.length);
+    const sub = blocks.length > 1
+      ? `${baseSub} · Days ${shortDate(days[0], false)} – ${shortDate(days[days.length - 1], false)}${withTotals ? ' and the totals' : ''}`
+      : baseSub;
+    const columnsHead = (top) => {
+      let x = m;
+      doc.rect(m, top, width, rowH * 2).fill(SOFT);
+      cellText(doc, 'Code', x, top + 8, codeW, { bold: true }); x += codeW;
+      cellText(doc, 'Name', x, top + 8, nameW, { bold: true }); x += nameW;
+      for (const d of days) {
+        const off = offDays.has(dateKey(d));
+        cellText(doc, d.getDate(), x, top + 2, dayW, { align: 'center', bold: true, color: off ? ORANGE : NAVY });
+        cellText(doc, crossesMonth ? MONTH_SHORT[d.getMonth()] : WEEKDAY[d.getDay()].slice(0, 2), x, top + 13, dayW, { align: 'center', color: GREY, size: 6.4 });
+        x += dayW;
+      }
+      if (withTotals) for (const [label] of totals) { cellText(doc, label, x, top + 8, totalW, { align: 'center', bold: true }); x += totalW; }
+      return top + rowH * 2;
+    };
+    if (blockIndex > 0) {
       pdfFooter(doc, page);
       doc.addPage();
       page += 1;
-      y = columnsHead(pdfHeader(doc, report, title(report, 'Attendance report'), sub));
     }
-    if (index % 2) doc.rect(m, y, width, rowH).fill('#FAFAFB');
-    let x = m;
-    cellText(doc, employee.employeeCode, x, y + 3, codeW); x += codeW;
-    cellText(doc, personName(employee), x, y + 3, nameW); x += nameW;
-    for (const d of days) {
-      if (offDays.has(d.key)) doc.rect(x, y, dayW, rowH).fill('#F4F4F5');
-      const warn = ['A', 'HD', 'P?'].includes(d.code);
-      cellText(doc, d.code, x, y + 3, dayW, { align: 'center', color: warn ? ORANGE : (['H', 'WO', ''].includes(d.code) ? GREY : NAVY), bold: warn, size: 6.8 });
-      x += dayW;
-    }
-    for (const [, key] of totals) {
-      const v = t[key];
-      cellText(doc, v ? (Number.isInteger(v) ? v : v.toFixed(1)) : '·', x, y + 3, totalW, { align: 'center', color: key === 'lopDays' && v ? ORANGE : NAVY, bold: key === 'present' });
-      x += totalW;
-    }
-    doc.moveTo(m, y + rowH).lineTo(m + width, y + rowH).lineWidth(0.4).strokeColor(LINE).stroke();
-    y += rowH;
+    y = columnsHead(pdfHeader(doc, report, heading, sub));
+    report.rows.forEach(({ employee, days: personDays, totals: t }, index) => {
+      if (y + rowH > doc.page.height - m - 12) {
+        pdfFooter(doc, page);
+        doc.addPage();
+        page += 1;
+        y = columnsHead(pdfHeader(doc, report, heading, sub));
+      }
+      if (index % 2) doc.rect(m, y, width, rowH).fill('#FAFAFB');
+      let x = m;
+      cellText(doc, employee.employeeCode, x, y + 3, codeW); x += codeW;
+      cellText(doc, personName(employee), x, y + 3, nameW); x += nameW;
+      for (const d of personDays.slice(first, last)) {
+        if (offDays.has(d.key)) doc.rect(x, y, dayW, rowH).fill('#F4F4F5');
+        const warn = ['A', 'HD', 'P?'].includes(d.code);
+        cellText(doc, d.code, x, y + 3, dayW, { align: 'center', color: warn ? ORANGE : (['H', 'WO', ''].includes(d.code) ? GREY : NAVY), bold: warn, size: 6.8 });
+        x += dayW;
+      }
+      if (withTotals) {
+        for (const [, key] of totals) {
+          const v = t[key];
+          cellText(doc, v ? (Number.isInteger(v) ? v : v.toFixed(1)) : '·', x, y + 3, totalW, { align: 'center', color: key === 'lopDays' && v ? ORANGE : NAVY, bold: key === 'present' });
+          x += totalW;
+        }
+      }
+      doc.moveTo(m, y + rowH).lineTo(m + width, y + rowH).lineWidth(0.4).strokeColor(LINE).stroke();
+      y += rowH;
+    });
+    if (!report.rows.length) cellText(doc, 'Nobody in this report.', m, y + 6, width, { color: GREY, size: 9 });
   });
-  if (!report.rows.length) cellText(doc, 'Nobody in this report.', m, y + 6, width, { color: GREY, size: 9 });
 
   // Key
   const keyH = 16 + Math.ceil(LEGEND.length / 4) * 12;
@@ -531,7 +642,7 @@ function writeMonthlyReportPdf(report, stream) {
     pdfFooter(doc, page);
     doc.addPage();
     page += 1;
-    y = pdfHeader(doc, report, title(report, 'Attendance report'), sub);
+    y = pdfHeader(doc, report, heading, baseSub);
   }
   y += 14;
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(NAVY).text('Key', m, y, { lineBreak: false });
@@ -634,6 +745,9 @@ function earlyLeaveJson(report) {
 function monthlyJson(report) {
   return {
     month: report.month,
+    from: report.range.fromKey,
+    to: report.range.toKey,
+    label: report.label,
     place: report.place,
     days: report.days.map((d) => dateKey(d)),
     people: report.rows.map(({ employee, days, totals }) => ({
@@ -650,6 +764,10 @@ function monthlyJson(report) {
 module.exports = {
   CODES,
   LEGEND,
+  MAX_DAYS,
+  reportRange,
+  reportPeople,
+  attendanceReport,
   monthlyReport,
   earlyLeaveReport,
   monthlyReportXlsx,

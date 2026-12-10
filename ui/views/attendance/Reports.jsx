@@ -6,6 +6,7 @@ import { filterPeople } from '../../utils/personSearch.js';
 import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { monthLabel, formatPunch, formatTime, formatDayKey } from '../../utils/time.js';
+import AttendanceReportCard from './AttendanceReportCard.jsx';
 
 const PLACES = { ALL: 'Office and factory', OFFICE: 'Office', FACTORY: 'Factory' };
 
@@ -36,8 +37,9 @@ function minutesText(minutes) {
 }
 
 /**
- * Reports tab: the month for everyone, and who left before their shift ended,
- * as Excel and PDF. Uses the month and Office / Factory chosen on the page.
+ * Reports tab: attendance for any dates, factory / office / both and the people
+ * ticked (AttendanceReportCard), and who left before their shift ended in the
+ * month chosen on the page, as Excel and PDF.
  */
 export default function Reports({ month, place }) {
   const [minMinutes, setMinMinutes] = useState(5);
@@ -62,19 +64,7 @@ export default function Reports({ month, place }) {
 
   return (
     <div className="att-reports">
-      <section className="att-report-card">
-        <div className="att-report-head">
-          <span className="att-report-icon"><Icon name="CalendarRange" size={18} /></span>
-          <div>
-            <h3>Attendance report · {monthLabel(month)}</h3>
-            <p>{placeName}. One row per person with every day (P, A, L, H, WO…) and the totals: present, half days, absent, leave, holidays, late, left early, out time missing, LOP days and hours worked. The Excel file also has a sheet with each day's in and out time, and where each phone punch was made (click to open Google Maps).</p>
-          </div>
-        </div>
-        <div className="att-report-actions">
-          <button type="button" className="att-btn" onClick={() => downloadFile(`/attendance/reports/monthly?${base}&format=xlsx`, `attendance-report-${month}${suffix}.xlsx`)}><Icon name="FileSpreadsheet" size={16} /> Download Excel</button>
-          <button type="button" className="att-btn secondary" onClick={() => downloadFile(`/attendance/reports/monthly?${base}&format=pdf`, `attendance-report-${month}${suffix}.pdf`)}><Icon name="FileText" size={16} /> Download PDF</button>
-        </div>
-      </section>
+      <AttendanceReportCard month={month} place={place} />
 
       <section className="att-report-card">
         <div className="att-report-head">

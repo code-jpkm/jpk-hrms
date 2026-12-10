@@ -10,6 +10,9 @@ router.get('/calendar', controller.calendar);
 router.get('/team-today', controller.teamToday);
 // Month report and "left before the shift ended" report: JSON, Excel (format=xlsx) or PDF (format=pdf).
 router.get('/reports/monthly', reports.monthly);
+// Attendance for any dates (up to 62 days), office / factory / both, and the people ticked.
+router.get('/reports/people', reports.people);
+router.post('/reports/attendance', reports.attendance);
 router.get('/reports/early-leave', reports.earlyLeave);
 router.get('/mobile-state', controller.mobileState);
 router.post('/mobile-check-in', controller.mobileCheckIn);

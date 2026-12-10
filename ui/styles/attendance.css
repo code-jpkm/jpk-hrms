@@ -553,3 +553,44 @@
   .att-viewing-state{white-space:normal;width:100%;justify-content:flex-start}
 }
 .att-form .att-field{display:grid;gap:6px;font-size:12px;font-weight:600;color:var(--att-soft)}
+
+/* Attendance report: factory / office / both, dates, people ticked (attendance/AttendanceReportCard.jsx) */
+.arc-row{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px 14px;align-items:center}
+.arc-label{font-size:12.5px;font-weight:700;color:var(--att-soft);text-transform:uppercase;letter-spacing:.04em}
+.arc-who{justify-self:start}
+.arc-who button{display:inline-flex;align-items:center;gap:6px}
+.arc-dates{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;font-weight:600;color:var(--att-primary)}
+.arc-dates label{display:inline-flex;align-items:center;gap:8px}
+.arc-dates input[type=date]{height:36px;padding:0 10px;border:1px solid var(--att-line);border-radius:8px;font:inherit;font-weight:500;color:var(--att-ink);background:#FFFFFF}
+.arc-chip{height:32px;padding:0 12px;border:1px solid var(--att-line);border-radius:999px;background:#FFFFFF;font-size:12.5px;font-weight:600;color:var(--att-soft);cursor:pointer}
+.arc-chip.active{border-color:var(--att-primary);color:var(--att-primary);background:#EFF3F6}
+.arc-days{font-size:12.5px;font-weight:600;color:var(--att-soft)}
+.arc-people-row{align-items:start}
+.arc-people-row .arc-label{padding-top:10px}
+.arc-people-box{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.arc-people-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.arc-people-tools .list-search{flex:1 1 260px;max-width:420px;min-width:0}
+.arc-count{font-size:13px;color:var(--att-soft)}
+.arc-count b{color:var(--att-primary);font-size:14px}
+.arc-link{height:30px;padding:0 4px;border:0;background:transparent;color:var(--att-primary);font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px;box-shadow:none}
+.arc-link:disabled{color:#B4B4B8;cursor:default;text-decoration:none}
+.arc-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:6px;max-height:340px;overflow-y:auto;padding:2px}
+.arc-person{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 10px;border:1px solid var(--att-line);border-radius:10px;background:#FAFAFB;cursor:pointer;user-select:none}
+.arc-person.is-on{background:#FFFFFF;border-color:#C9D4DE}
+.arc-person:hover{border-color:var(--att-primary)}
+.arc-person input{flex:none;width:17px;height:17px;margin:0;accent-color:var(--att-primary);cursor:pointer}
+.arc-person-text{display:grid;min-width:0}
+.arc-person-text b{font-size:13px;font-weight:600;color:var(--att-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arc-person:not(.is-on) .arc-person-text b{color:#8A8A90;text-decoration:line-through}
+.arc-person-text small{font-size:11.5px;color:var(--att-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arc-left{margin-left:auto;flex:none;padding:1px 8px;border-radius:999px;background:#F0F1F3;color:#6A6A6F;font-size:11px;font-style:normal;font-weight:700}
+.arc-actions{align-items:center}
+.arc-summary{font-size:12.5px;font-weight:600;color:var(--att-soft)}
+@media (max-width:720px){
+  .arc-row{grid-template-columns:minmax(0,1fr);gap:6px}
+  .arc-people-tools .list-search{flex-basis:100%;max-width:none}
+  .arc-people-row .arc-label{padding-top:0}
+  .arc-who{display:grid;grid-template-columns:repeat(3,1fr);width:100%;justify-self:stretch}
+  .arc-who button{justify-content:center}
+  .arc-people{grid-template-columns:1fr;max-height:300px}
+}
