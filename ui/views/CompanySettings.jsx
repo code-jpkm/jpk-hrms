@@ -20,11 +20,23 @@ export default function CompanySettings() {
   const [error, setError] = useState(null);
   const [fingerprintOnly, setFingerprintOnly] = useState(true);
   const [savingMode, setSavingMode] = useState(false);
+  const [companyName, setCompanyName] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
     if (data?.tenant?.sites) setSites(data.tenant.sites.map((s) => ({ ...s })));
     if (data?.tenant?.attendance) setFingerprintOnly(data.tenant.attendance.factoryFingerprintOnly !== false);
+    if (data?.tenant?.name !== undefined) setCompanyName(data.tenant.name || '');
   }, [data]);
+
+  async function saveCompanyName(e) {
+    e.preventDefault();
+    setError(null); setMessage(''); setSavingName(true);
+    try {
+      await api('/company-settings/company', { method: 'PUT', body: JSON.stringify({ name: companyName }), successMessage: 'Company name saved. New messages use it from now on.' });
+      reload();
+    } catch (err) { setError(err); } finally { setSavingName(false); }
+  }
 
   async function saveFingerprintOnly(value) {
     setError(null); setMessage(''); setSavingMode(true);
@@ -80,6 +92,16 @@ export default function CompanySettings() {
       <ErrorBox error={error || loadError} />
 
       {canManage && <IntegrationsShortcut />}
+
+      <Card title="Company name">
+        <form onSubmit={saveCompanyName} className="company-name-form">
+          <p className="muted small">Used in every WhatsApp and email message (birthday and anniversary wishes, payslips, login details), the AI wording and the reports.</p>
+          <Field label="Company name">
+            <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} disabled={!canManage || savingName} maxLength={120} required aria-label="Company name" />
+          </Field>
+          {canManage && <button className="primary" disabled={savingName || companyName.trim().length < 2 || companyName.trim() === (data?.tenant?.name || '')}>{savingName ? 'Saving…' : 'Save company name'}</button>}
+        </form>
+      </Card>
 
       <Card title="Factory attendance">
         <label className="switch-row compact-switch">

@@ -32,6 +32,11 @@ const InAppNotification = require('../../models/InAppNotification');
 
 const tenantCache = new Map();
 
+/** After the company name changes, so the next message uses the new one. */
+function forgetCompanyName(tenantId) {
+  tenantCache.delete(String(tenantId));
+}
+
 async function companyName(tenantId) {
   const key = String(tenantId);
   const hit = tenantCache.get(key);
@@ -208,4 +213,4 @@ function notifyLater(args) {
   });
 }
 
-module.exports = { notify, notifyLater, recipientsForRoles, resolveRecipients, absolute };
+module.exports = { forgetCompanyName, notify, notifyLater, recipientsForRoles, resolveRecipients, absolute };

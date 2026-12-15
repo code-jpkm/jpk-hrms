@@ -98,6 +98,21 @@ async function removeAttendanceBonus(tenantId) {
   return { before: { removed }, after: { rulesChanged: removed.length, draftPayslips: 'remade in the background' } };
 }
 
+// The company record still had the demo name "Nexus Foundry & Exports Pvt Ltd"
+// from the first setup; every WhatsApp / email (wishes, payslips, logins) and
+// the AI wording used it (user, 15 Dec 2026). Corrected once; later changes are
+// made in Company Settings → Company name.
+const JPK_COMPANY_NAME = 'JPK Metallics Pvt. Ltd.';
+const DEMO_COMPANY_NAME = /nexus\s+foundry/i;
+
+async function correctCompanyName(tenantId) {
+  const tenant = await Tenant.findById(tenantId).select('name').lean();
+  if (!tenant || !DEMO_COMPANY_NAME.test(tenant.name || '')) return { before: { name: tenant?.name }, after: { skipped: 'The company name is not the demo name' } };
+  await Tenant.updateOne({ _id: tenantId }, { $set: { name: JPK_COMPANY_NAME } });
+  require('./messaging/dispatcher').forgetCompanyName(tenantId);
+  return { before: { name: tenant.name }, after: { name: JPK_COMPANY_NAME } };
+}
+
 const UPDATES = [
   {
     action: 'STARTUP_2026_11_STATUTORY_AS_GREYTHR',
@@ -116,6 +131,12 @@ const UPDATES = [
     module: 'PAYROLL',
     reason: 'The company pays no Attendance Bonus: removed from the payroll rule; draft payslips remade without it',
     apply: removeAttendanceBonus
+  },
+  {
+    action: 'STARTUP_2026_12_COMPANY_NAME_JPK',
+    module: 'COMPANY_SETTINGS',
+    reason: 'Company name corrected from the demo name to JPK Metallics Pvt. Ltd. (used in every WhatsApp and email message)',
+    apply: correctCompanyName
   }
 ];
 
@@ -136,4 +157,4 @@ async function runStartupUpdates() {
   }
 }
 
-module.exports = { runStartupUpdates, rebuildDraftsWithoutAttendanceBonus, JPK_PTAX_SLABS, JPK_PTAX_ABOVE_LAST_SLAB };
+module.exports = { runStartupUpdates, rebuildDraftsWithoutAttendanceBonus, correctCompanyName, JPK_COMPANY_NAME, JPK_PTAX_SLABS, JPK_PTAX_ABOVE_LAST_SLAB };

@@ -41,6 +41,23 @@ exports.getCompanySettings = asyncHandler(async (req, res) => {
 });
 
 /**
+ * PUT /api/company-settings/company — { name }. The company name used in every
+ * WhatsApp and email message, the AI wording and the reports.
+ */
+exports.saveCompanyName = asyncHandler(async (req, res) => {
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim();
+  if (name.length < 2 || name.length > 120) throw new ApiError(400, 'Type the company name (2 to 120 letters).');
+  const tenant = await Tenant.findById(req.tenantId);
+  if (!tenant) throw new ApiError(404, 'Tenant not found');
+  const before = { name: tenant.name };
+  tenant.name = name;
+  await tenant.save();
+  require('../services/messaging/dispatcher').forgetCompanyName(req.tenantId);
+  await recordAudit({ tenantId: req.tenantId, module: 'COMPANY_SETTINGS', action: 'SAVE_COMPANY_NAME', before, after: { name }, changedBy: req.user._id });
+  res.json({ message: 'Company name saved. New messages use it from now on.', tenant: { _id: tenant._id, name: tenant.name } });
+});
+
+/**
  * PUT /api/company-settings/attendance — { factoryFingerprintOnly }.
  * Turning it on also switches off phone check-in, geofencing, anywhere and
  * work from home for every factory employee, so nobody keeps an old switch.
