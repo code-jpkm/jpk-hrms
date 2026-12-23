@@ -113,6 +113,16 @@ async function correctCompanyName(tenantId) {
   return { before: { name: tenant.name }, after: { name: JPK_COMPANY_NAME } };
 }
 
+// Places that kept their own copy of the demo name as text: the payslip PDF
+// heading, letter templates, the email sender name, notices, job texts, app
+// notifications and messages not sent yet. Messages already sent stay as sent.
+async function correctCompanyNameInSavedText(tenantId) {
+  const tenant = await Tenant.findById(tenantId).select('name').lean();
+  const name = tenant?.name && !DEMO_COMPANY_NAME.test(tenant.name) ? tenant.name : JPK_COMPANY_NAME;
+  const changed = await require('./companyNameService').correctDemoName(tenantId, name);
+  return { before: { text: 'Nexus Foundry & Exports Pvt Ltd' }, after: { name, changed } };
+}
+
 const UPDATES = [
   {
     action: 'STARTUP_2026_11_STATUTORY_AS_GREYTHR',
@@ -137,6 +147,12 @@ const UPDATES = [
     module: 'COMPANY_SETTINGS',
     reason: 'Company name corrected from the demo name to JPK Metallics Pvt. Ltd. (used in every WhatsApp and email message)',
     apply: correctCompanyName
+  },
+  {
+    action: 'STARTUP_2026_12_COMPANY_NAME_IN_SAVED_TEXT',
+    module: 'COMPANY_SETTINGS',
+    reason: 'Demo company name replaced where it was saved as text: payslip PDF heading, letter templates, email sender name, notices, job texts, app notifications and messages not sent yet',
+    apply: correctCompanyNameInSavedText
   }
 ];
 
@@ -157,4 +173,4 @@ async function runStartupUpdates() {
   }
 }
 
-module.exports = { runStartupUpdates, rebuildDraftsWithoutAttendanceBonus, correctCompanyName, JPK_COMPANY_NAME, JPK_PTAX_SLABS, JPK_PTAX_ABOVE_LAST_SLAB };
+module.exports = { runStartupUpdates, rebuildDraftsWithoutAttendanceBonus, correctCompanyName, correctCompanyNameInSavedText, JPK_COMPANY_NAME, JPK_PTAX_SLABS, JPK_PTAX_ABOVE_LAST_SLAB };

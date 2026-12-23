@@ -68,7 +68,7 @@
   justify-content:center;
 }
 .login-art:before{
-  content:"HRMS\A Nexus";
+  content:"JPK\A HRMS";
   white-space:pre;
   position:absolute;
   left:clamp(40px,7vw,110px);

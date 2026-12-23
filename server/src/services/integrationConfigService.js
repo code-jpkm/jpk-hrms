@@ -6,6 +6,7 @@
  * browser only ever receives `publicView()` — secrets are masked.
  */
 const IntegrationSetting = require('../models/IntegrationSetting');
+const Tenant = require('../models/Tenant');
 const { seal, open, mask } = require('../utils/secretBox');
 const { eventDefaults, EVENT_KEYS, EVENTS } = require('./messaging/events');
 
@@ -184,6 +185,12 @@ async function getConfig(tenantId) {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const doc = tenantId ? await IntegrationSetting.findOne({ tenantId }).lean() : null;
   const value = build(doc);
+  // A sender name from the server settings that still says the old demo name
+  // "Nexus" is shown as the company name instead.
+  if (tenantId && /nexus/i.test(value.email.fromName || '')) {
+    const tenant = await Tenant.findById(tenantId).select('name').lean();
+    if (tenant?.name) value.email.fromName = tenant.name;
+  }
   cache.set(key, { at: Date.now(), value });
   return value;
 }

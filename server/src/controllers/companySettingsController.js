@@ -42,7 +42,8 @@ exports.getCompanySettings = asyncHandler(async (req, res) => {
 
 /**
  * PUT /api/company-settings/company — { name }. The company name used in every
- * WhatsApp and email message, the AI wording and the reports.
+ * WhatsApp and email message, the AI wording and the reports. The payslip PDF
+ * heading, letterheads and email sender name that showed the old name follow.
  */
 exports.saveCompanyName = asyncHandler(async (req, res) => {
   const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim();
@@ -52,9 +53,9 @@ exports.saveCompanyName = asyncHandler(async (req, res) => {
   const before = { name: tenant.name };
   tenant.name = name;
   await tenant.save();
-  require('../services/messaging/dispatcher').forgetCompanyName(req.tenantId);
-  await recordAudit({ tenantId: req.tenantId, module: 'COMPANY_SETTINGS', action: 'SAVE_COMPANY_NAME', before, after: { name }, changedBy: req.user._id });
-  res.json({ message: 'Company name saved. New messages use it from now on.', tenant: { _id: tenant._id, name: tenant.name } });
+  const followed = await require('../services/companyNameService').followRename(req.tenantId, before.name, name);
+  await recordAudit({ tenantId: req.tenantId, module: 'COMPANY_SETTINGS', action: 'SAVE_COMPANY_NAME', before, after: { name, followed }, changedBy: req.user._id });
+  res.json({ message: 'Company name saved. New messages, payslips and letters use it from now on.', tenant: { _id: tenant._id, name: tenant.name }, followed });
 });
 
 /**

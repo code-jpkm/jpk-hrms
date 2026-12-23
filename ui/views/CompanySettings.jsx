@@ -95,7 +95,7 @@ export default function CompanySettings() {
 
       <Card title="Company name">
         <form onSubmit={saveCompanyName} className="company-name-form">
-          <p className="muted small">Used in every WhatsApp and email message (birthday and anniversary wishes, payslips, login details), the AI wording and the reports.</p>
+          <p className="muted small">Used in every WhatsApp and email message (birthday and anniversary wishes, payslips, login details), the AI wording and the reports. The payslip PDF heading and letterheads that show the company name change with it.</p>
           <Field label="Company name">
             <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} disabled={!canManage || savingName} maxLength={120} required aria-label="Company name" />
           </Field>
