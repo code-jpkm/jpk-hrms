@@ -4,7 +4,7 @@ import Icon from '../../components/Icon.jsx';
 import { post } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { DateTimeField, addDaysToKey } from '../../components/DateTimePicker.jsx';
-import { formatDayKey, formatTime, formatPunch, durationLabel, parseHHMM, istMinutes, toIstInputValue, clockLabel, monthLabel } from '../../utils/time.js';
+import { formatDayKey, formatTime, formatPunch, formatDate, formatDateTime, durationLabel, parseHHMM, istMinutes, toIstInputValue, clockLabel, monthLabel } from '../../utils/time.js';
 import { statusMeta, LEAVE_NAMES } from './meta.js';
 import PunchPlaces from './PunchPlace.jsx';
 import ShiftPicker from '../../components/ShiftPicker.jsx';
@@ -51,6 +51,39 @@ function ShiftTimeline({ day }) {
         {data.grace > 0 && <span><i style={{ background: 'rgba(243,129,33,0.35)' }} />{data.grace} min grace: arriving inside it is on time</span>}
         <span><i style={{ background: '#1F3445' }} />Time on duty</span>
       </div>
+    </div>
+  );
+}
+
+const lopWord = (days) => (Number(days) === 0 ? 'none' : Number(days) === 0.5 ? '½ day' : `${days} day`);
+
+/** What was changed by hand on this day (or regularized), by whom and when. */
+function ChangedByHand({ changes }) {
+  if (!Array.isArray(changes) || !changes.length) return null;
+  return (
+    <div className="att-box att-changes">
+      <h4><span className="att-tri" aria-hidden="true" /> Changed by hand</h4>
+      <ul>
+        {changes.map((c, i) => {
+          const detail = [
+            c.wasStatus ? `Was ${c.wasStatus}` : '',
+            c.checkIn ? `In ${formatTime(c.checkIn)}` : '',
+            c.checkOut ? `Out ${formatTime(c.checkOut)}` : '',
+            c.lop !== undefined ? (Number(c.lop) === 0 ? 'No loss of pay' : `Loss of pay ${lopWord(c.lop)}`) : '',
+            c.lopFrom !== undefined && c.lopTo !== undefined && Number(c.lopFrom) !== Number(c.lopTo) ? `Loss of pay ${lopWord(c.lopFrom)} → ${lopWord(c.lopTo)}` : '',
+            c.minutes ? `${c.minutes} min` : ''
+          ].filter(Boolean).join(' · ');
+          const who = `${c.byPrefix || 'by'} ${c.by || 'HR'}`;
+          return (
+            <li key={`${c.kind}-${i}`}>
+              <b>{c.label}</b>
+              {detail && <span>{detail}</span>}
+              <small>{who}{c.at ? ` · ${formatDateTime(c.at)}` : ''}{c.askedAt ? ` · asked on ${formatDate(c.askedAt, { day: 'numeric', month: 'short' })}` : ''}</small>
+              {c.reason && <q>{c.reason}</q>}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -315,6 +348,8 @@ export default function DayDrawer({ day, employee, isSelf, perms = {}, payrollSt
               <div><span>Early out</span><b className={day.earlyLeaveMinutes ? 'warn' : ''}>{day.earlyLeaveMinutes ? `${day.earlyLeaveMinutes} min` : '—'}</b></div>
               <div><span>Loss of pay</span><b className={Number(day.lopDays) > 0 ? 'bad' : 'good'}>{Number(day.lopDays) > 0 ? `${day.lopDays} day` : 'None'}</b></div>
             </div>
+
+            <ChangedByHand changes={day.changes} />
 
             {quickActions && (
               <div className="att-box att-quick-box">

@@ -44,6 +44,11 @@ export function isIssue(day) {
   return ['ABSENT', 'HALF_DAY', 'REVIEW'].includes(day.status) || day.needsReview || day.missingPunch || day.lateMinutes > 0 || day.earlyLeaveMinutes > 0 || Number(day.lopDays) > 0;
 }
 
+/** "Marked present (by Sayantan Mondal); Loss of pay removed (by HR)" for the day's tooltip. */
+export function changesText(changes = []) {
+  return changes.map((c) => `${c.label} (${c.byPrefix || 'by'} ${c.by || 'HR'})`).join('; ');
+}
+
 /** Download rows as a CSV file. */
 export function downloadCsv(filename, header, rows) {
   const esc = (v) => {

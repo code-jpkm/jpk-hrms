@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/Icon.jsx';
 import { api, post } from '../../api/client.js';
 import { formatPunch } from '../../utils/time.js';
+import { changesText } from '../attendance/meta.js';
 
 /**
  * One person's month from the payroll sheet's LOP cell: every day with its
@@ -133,15 +134,17 @@ export default function LopAttendance({ employee, month, released, canChange, on
                   type="button"
                   key={d.date}
                   role="gridcell"
-                  className={`psheet-day st-${String(d.status).toLowerCase()}${d.date === picked ? ' picked' : ''}${Number(d.lopDays) > 0 ? ' has-lop' : ''}${d.hrChanged ? ' hr' : ''}`}
+                  className={`psheet-day st-${String(d.status).toLowerCase()}${d.date === picked ? ' picked' : ''}${Number(d.lopDays) > 0 ? ' has-lop' : ''}${d.hrChanged ? ' hr' : ''}${d.changes?.length ? ' changed' : ''}`}
                   onClick={() => setPicked(d.date)}
                   onDoubleClick={() => setPicked(d.date)}
-                  aria-label={`${dayTitle(d.date)}: ${STATUS_TEXT[d.status] || d.status}${Number(d.lopDays) > 0 ? `, ${lopText(d.lopDays)} LOP` : ''}`}
+                  aria-label={`${dayTitle(d.date)}: ${STATUS_TEXT[d.status] || d.status}${Number(d.lopDays) > 0 ? `, ${lopText(d.lopDays)} LOP` : ''}${d.changes?.length ? `, changed by hand: ${changesText(d.changes)}` : ''}`}
+                  title={d.changes?.length ? `Changed by hand: ${changesText(d.changes)}` : undefined}
                   aria-selected={d.date === picked}
                 >
                   <span className="n">{d.day}</span>
                   <span className="l">{d.letter}</span>
                   {Number(d.lopDays) > 0 && <span className="lop">{lopText(d.lopDays)}</span>}
+                  {d.changes?.length > 0 && <span className="att-changed-mark" aria-hidden="true" />}
                 </button>
               ))}
             </div>
@@ -149,7 +152,7 @@ export default function LopAttendance({ employee, month, released, canChange, on
               <div className="psheet-daycard">
                 <div className="psheet-daycard-top">
                   <b>{dayTitle(day.date)}</b>
-                  <span>{STATUS_TEXT[day.status] || day.status}{day.holidayName ? ` · ${day.holidayName}` : ''}{Number(day.lopDays) > 0 ? ` · ${lopText(day.lopDays)} day LOP` : ' · no LOP'}{day.hrChanged ? ' · changed by HR' : ''}</span>
+                  <span>{STATUS_TEXT[day.status] || day.status}{day.holidayName ? ` · ${day.holidayName}` : ''}{Number(day.lopDays) > 0 ? ` · ${lopText(day.lopDays)} day LOP` : ' · no LOP'}{day.changes?.length ? ` · ${day.changes.map((c) => `${c.label.charAt(0).toLowerCase()}${c.label.slice(1)} ${c.byPrefix || 'by'} ${c.by || 'HR'}`).join(', ')}` : day.hrChanged ? ' · changed by HR' : ''}</span>
                   <small>{day.checkIn ? `In ${formatPunch(day.checkIn)}` : 'No in punch'}{day.checkOut ? ` · Out ${formatPunch(day.checkOut)}` : day.checkIn ? ' · no out punch' : ''}{day.shiftName ? ` · ${day.shiftName}` : ''}</small>
                 </div>
                 {locked ? <p className="psheet-daycard-locked">{locked}</p> : (

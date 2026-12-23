@@ -79,7 +79,11 @@ exports.calendar = asyncHandler(async (req, res) => {
   if (!employeeId) throw new ApiError(400, 'employeeId is required');
   const allowedIds = await getScopedEmployeeIds({ user: req.user, employee: req.employee, resource: 'ATTENDANCE' });
   if (!allowedIds.includes(String(employeeId))) throw new ApiError(403, 'Attendance calendar is outside your scope');
-  const calendar = await buildCalendar({ tenantId: req.tenantId, employeeId, month: req.query.month });
+  // Days changed by hand or regularized (the small triangle) are shown to people
+  // who look after attendance: anyone viewing someone else's month, and admins.
+  const isSelf = Boolean(req.employee && String(req.employee._id) === String(employeeId));
+  const managesAttendance = ['SUPER_ADMIN', 'HR_ADMIN'].includes(req.user.role) || hasAbility(req.user, 'ATTENDANCE', 'OVERRIDE') || hasAbility(req.user, 'REGULARIZATION', 'APPROVE');
+  const calendar = await buildCalendar({ tenantId: req.tenantId, employeeId, month: req.query.month, withChanges: !isSelf || managesAttendance });
   // People who can change attendance see whether the month's payroll is a draft
   // (it follows their changes) or already released (it does not).
   if (['SUPER_ADMIN', 'HR_ADMIN'].includes(req.user.role) || hasAbility(req.user, 'ATTENDANCE', 'OVERRIDE')) {

@@ -136,3 +136,7 @@
 .payroll-sheet-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:14px;padding:12px 14px;border:1px solid #C9D6E1;border-radius:10px;background:#EEF3F7}
 .payroll-sheet-row .payroll-sheet-main{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 18px;font-size:14px;white-space:nowrap}
 .payroll-sheet-row small{flex:1 1 220px;font-size:12.5px;line-height:1.45;font-weight:600;color:#3D4F5E}
+
+/* Day changed by hand or regularized (same triangle as the attendance calendar). */
+.psheet-pop button.psheet-day .att-changed-mark{position:absolute;right:0;bottom:0;width:11px;height:11px;background:#7C4DDB;clip-path:polygon(100% 0,100% 100%,0 100%);border-bottom-right-radius:inherit;pointer-events:none}
+.psheet-pop button.psheet-day.hr.changed::after{display:none}

@@ -12,6 +12,9 @@ const Holiday = require('../models/Holiday');
 const ShiftAssignment = require('../models/ShiftAssignment');
 const Shift = require('../models/Shift');
 const Regularization = require('../models/Regularization');
+const PermissionRequest = require('../models/PermissionRequest');
+const RawPunchLog = require('../models/RawPunchLog');
+const User = require('../models/User');
 const ApiError = require('../utils/apiError');
 const { startOfDay, endOfDay, monthRange, eachDate, dateKey, holidayDateKey, holidayAppliesTo, companyToday } = require('../utils/date');
 const { computeShiftWindow, minutesBetween, resolveTimezoneOffset, effectiveGraceMinutes, lateMinutesAfterGrace, assignmentAppliesOnWeekday } = require('../utils/shift');
@@ -45,7 +48,179 @@ function shiftOn(assignments, dayStart, defaultShift, from, to) {
   return assignment?.shiftId || defaultShift || null;
 }
 
-async function buildCalendar({ tenantId, employeeId, month: requestedMonth, selfHeal = true }) {
+// ---------------------------------------------------------------------------
+// Days changed by hand or regularized (shown as a small triangle on the day box
+// to people who manage attendance). Read from what is already saved on each
+// day, so changes made before this was added show too.
+// ---------------------------------------------------------------------------
+const MARKED_AS = { PRESENT: 'present', HALF_DAY: 'half day', ABSENT: 'absent', LEAVE: 'leave', WFH: 'work from home', HOLIDAY: 'holiday', WEEK_OFF: 'weekly off' };
+const PERMISSION_LABELS = { LATE_IN: 'Late-in permission approved', EARLY_LEAVE: 'Early-leave permission approved', MEDICAL: 'Medical permission approved', SPECIAL: 'Special permission approved' };
+const LEAVE_LABELS = { EL: 'Earned leave', CL: 'Casual leave', SL: 'Sick leave', COMP_OFF: 'Comp off', LOP: 'Unpaid leave', WFH: 'Work from home' };
+// Reasons the calendar writes by itself say nothing more than the change.
+const AUTO_REASON = /from the attendance calendar by /i;
+
+const idText = (value) => (value && value._id ? String(value._id) : value ? String(value) : '');
+const sameInstant = (a, b) => Boolean(a && b && new Date(a).getTime() === new Date(b).getTime());
+const ownReason = (text) => {
+  const reason = String(text || '').replace(/^Regularized:\s*/i, '').trim();
+  return AUTO_REASON.test(reason) ? '' : reason;
+};
+
+/**
+ * Map of "YYYY-MM-DD" → changes made by hand that are in force on that day:
+ * in / out times changed by HR, regularized (correction approved), marked
+ * present / half day / absent / leave, loss of pay changed, permissions
+ * approved, and factory times that came from an HR correction in greytHR.
+ */
+async function manualChangesByDate({ tenantId, employee, attendance, leaves, from, to }) {
+  const linkedIds = attendance.map((row) => row.regularizationId).filter(Boolean);
+  const factory = employee.workLocation === 'FACTORY';
+  const [regularizations, permissions, greytHrPunches] = await Promise.all([
+    Regularization.find({ tenantId, employeeId: employee._id, status: 'APPROVED', $or: [{ _id: { $in: linkedIds } }, { date: { $gte: from, $lte: to } }] })
+      .select('date requestType requestedCheckIn requestedCheckOut requestedMinutes reason appliedByUserId appliedOnBehalf decidedBy decidedAt createdAt').sort('createdAt').lean(),
+    PermissionRequest.find({ tenantId, employeeId: employee._id, status: 'APPROVED', date: { $gte: from, $lte: to } })
+      .select('date type requestedMinutes reason appliedByUserId appliedOnBehalf decidedBy decidedAt createdAt').lean(),
+    // October and November factory HR corrections were brought over from greytHR as punches.
+    factory
+      ? RawPunchLog.find({ tenantId, employeeId: employee._id, deviceId: 'GREYTHR', timestamp: { $gte: new Date(from.getTime() - 86400000), $lte: new Date(to.getTime() + 2 * 86400000) } }).select('timestamp createdAt').lean()
+      : []
+  ]);
+
+  const userIds = new Set();
+  const note = (value) => { if (value) userIds.add(idText(value)); };
+  attendance.forEach((row) => { note(row.overrideBy); note(row.lopOverride?.overriddenBy); });
+  regularizations.forEach((row) => { note(row.appliedByUserId); note(row.decidedBy); });
+  permissions.forEach((row) => { note(row.appliedByUserId); note(row.decidedBy); });
+  leaves.filter((row) => row.appliedOnBehalf).forEach((row) => note(row.appliedByUserId));
+  const users = userIds.size ? await User.find({ _id: { $in: [...userIds] } }).select('name').lean() : [];
+  const names = new Map(users.map((u) => [String(u._id), u.name]));
+  const nameOf = (value) => names.get(idText(value)) || '';
+
+  const byDate = new Map();
+  const add = (key, change) => {
+    if (!byDate.has(key)) byDate.set(key, []);
+    byDate.get(key).push(change);
+  };
+  const regById = new Map(regularizations.map((row) => [String(row._id), row]));
+  const correctionOn = new Map();
+  regularizations.filter((row) => row.requestType === 'ATTENDANCE_CORRECTION').forEach((row) => correctionOn.set(dateKey(startOfDay(row.date)), row));
+
+  for (const row of attendance) {
+    const key = dateKey(startOfDay(row.date));
+    const overridden = row.source === 'OVERRIDE';
+    const lop = row.lopOverride?.enabled ? row.lopOverride : null;
+    const correction = row.regularizationId ? regById.get(String(row.regularizationId)) : (overridden ? correctionOn.get(key) : null);
+    let lopShown = false;
+
+    if (overridden && correction) {
+      const sides = correction.requestedCheckIn && correction.requestedCheckOut ? 'In and out time' : correction.requestedCheckIn ? 'In time' : 'Out time';
+      const byHr = Boolean(correction.appliedOnBehalf);
+      add(key, {
+        kind: byHr ? 'TIMES' : 'REGULARIZED',
+        label: byHr ? `${sides} changed` : 'Regularized: time correction approved',
+        by: nameOf(byHr ? (correction.appliedByUserId || correction.decidedBy) : correction.decidedBy),
+        byPrefix: byHr ? 'by' : 'approved by',
+        at: correction.decidedAt || correction.createdAt || row.updatedAt,
+        askedAt: byHr ? null : correction.createdAt,
+        reason: ownReason(correction.reason),
+        checkIn: correction.requestedCheckIn || null,
+        checkOut: correction.requestedCheckOut || null
+      });
+    } else if (overridden && row.regularizationId) {
+      // The approved correction itself is gone; the day still carries it.
+      add(key, { kind: 'TIMES', label: 'In / out time corrected', by: nameOf(row.overrideBy), byPrefix: 'by', at: row.updatedAt, reason: ownReason(row.overrideRemarks), checkIn: row.checkIn || null, checkOut: row.checkOut || null });
+    } else if (overridden) {
+      // A row that only exists to carry "no loss of pay" on an absent day.
+      const lopOnly = lop && row.status === 'ABSENT' && !row.checkIn && !row.checkOut && Number(lop.overrideLopDays || 0) < 1 && !row.meta?.beforeHr;
+      if (!lopOnly) {
+        // "Mark present / half day / absent" keeps the punches (it remembers what
+        // the day was before); the advanced HR correction (and the greytHR move)
+        // also sets the times. The day's recalculation rewrites deductionReason and
+        // lopOverride.originalLopDays, so neither tells what the day was before.
+        const before = row.meta?.beforeHr;
+        const marked = Boolean(before) || lop?.category === 'MANAGEMENT_APPROVAL';
+        add(key, {
+          kind: 'MARKED',
+          label: `Marked ${MARKED_AS[row.status] || String(row.status || '').toLowerCase()}`,
+          by: nameOf(row.overrideBy || lop?.overriddenBy),
+          byPrefix: 'by',
+          at: lop?.overriddenAt || before?.at || row.updatedAt,
+          reason: ownReason(row.overrideRemarks || lop?.reason),
+          wasStatus: before?.status && before.status !== row.status ? (MARKED_AS[before.status] || String(before.status).toLowerCase()) : '',
+          checkIn: marked ? null : (row.checkIn || null),
+          checkOut: marked ? null : (row.checkOut || null),
+          ...(lop ? { lop: Number(lop.overrideLopDays || 0) } : {})
+        });
+        lopShown = true;
+      }
+    }
+
+    // Loss of pay changed by HR. An approved unpaid leave carries its own LOP: not a change.
+    if (lop && !lopShown && !(row.status === 'LEAVE' && !overridden)) {
+      const lopTo = Number(lop.overrideLopDays || 0);
+      add(key, {
+        kind: 'LOP',
+        label: lopTo === 0 ? 'Loss of pay removed' : `Loss of pay set to ${lopTo} day`,
+        by: nameOf(lop.overriddenBy || row.overrideBy),
+        byPrefix: 'by',
+        at: lop.overriddenAt || row.updatedAt,
+        reason: ownReason(lop.reason || row.overrideRemarks),
+        lopFrom: Number(lop.originalLopDays || 0),
+        lopTo
+      });
+    }
+
+    if (factory && greytHrPunches.length && !overridden) {
+      const inFix = greytHrPunches.find((p) => sameInstant(p.timestamp, row.checkIn));
+      const outFix = greytHrPunches.find((p) => sameInstant(p.timestamp, row.checkOut));
+      if (inFix || outFix) {
+        add(key, {
+          kind: 'GREYTHR',
+          label: `${inFix && outFix ? 'In and out time' : inFix ? 'In time' : 'Out time'} from an HR correction in greytHR`,
+          by: 'greytHR',
+          byPrefix: 'brought over from',
+          at: (inFix || outFix).createdAt,
+          reason: '',
+          checkIn: inFix ? row.checkIn : null,
+          checkOut: outFix ? row.checkOut : null
+        });
+      }
+    }
+  }
+
+  // Late-in / early-leave / medical / special permissions approved for the day.
+  const approvedPermissions = [
+    ...regularizations.filter((row) => row.requestType !== 'ATTENDANCE_CORRECTION').map((row) => ({ ...row, type: row.requestType })),
+    ...permissions
+  ];
+  for (const row of approvedPermissions) {
+    add(dateKey(startOfDay(row.date)), {
+      kind: 'PERMISSION',
+      label: PERMISSION_LABELS[row.type] || 'Permission approved',
+      by: nameOf(row.decidedBy),
+      byPrefix: 'approved by',
+      at: row.decidedAt || row.createdAt,
+      reason: ownReason(row.reason),
+      minutes: Number(row.requestedMinutes || 0)
+    });
+  }
+
+  /** Leave that HR / a manager put in for the employee (not applied by them). */
+  const leaveByHr = (leave) => {
+    const name = leave.requestType === 'WFH' ? 'Work from home' : (LEAVE_LABELS[leave.leaveType] || 'Leave');
+    return {
+      kind: 'LEAVE_BY_HR',
+      label: leave.status === 'APPROVED' ? `${name} added for them` : `${name} applied for them, waiting`,
+      by: nameOf(leave.appliedByUserId),
+      byPrefix: 'by',
+      at: leave.createdAt,
+      reason: ownReason(leave.reason)
+    };
+  };
+  return { byDate, leaveByHr };
+}
+
+async function buildCalendar({ tenantId, employeeId, month: requestedMonth, selfHeal = true, withChanges = false }) {
   const today = companyToday();
   const month = /^\d{4}-\d{2}$/.test(String(requestedMonth || '')) ? requestedMonth : dateKey(today).slice(0, 7);
   const { from, to } = monthRange(month);
@@ -74,7 +249,7 @@ async function buildCalendar({ tenantId, employeeId, month: requestedMonth, self
       $or: [{ toDate: null }, { toDate: { $exists: false } }, { toDate: { $gte: from } }]
     }).populate('shiftId').sort('fromDate createdAt'),
     Shift.findOne({ tenantId: tenantId, active: true }).sort('createdAt'),
-    LeaveRequest.find({ tenantId: tenantId, employeeId, status: { $in: ['APPROVED', 'PENDING'] }, fromDate: { $lte: to }, toDate: { $gte: from } }).select('requestType leaveType status fromDate toDate dayPart days reason').lean(),
+    LeaveRequest.find({ tenantId: tenantId, employeeId, status: { $in: ['APPROVED', 'PENDING'] }, fromDate: { $lte: to }, toDate: { $gte: from } }).select('requestType leaveType status fromDate toDate dayPart days reason appliedOnBehalf appliedByUserId createdAt').lean(),
     Regularization.find({ tenantId: tenantId, employeeId, status: 'PENDING', date: { $gte: from, $lte: to } }).select('date requestType requestedCheckIn requestedCheckOut requestedMinutes reason').lean()
   ]);
   const byDate = new Map(attendance.map((a) => [dateKey(a.date), a]));
@@ -84,6 +259,8 @@ async function buildCalendar({ tenantId, employeeId, month: requestedMonth, self
     .filter(([key]) => key.startsWith(month)));
   const pendingByDate = new Map(pendingRegularizations.map((r) => [dateKey(r.date), r]));
   const leaveOn = (dayStart, wanted) => leaves.find((l) => l.status === wanted && startOfDay(l.fromDate) <= dayStart && startOfDay(l.toDate) >= dayStart);
+  // Only for people who manage attendance (see the calendar API).
+  const manual = withChanges ? await manualChangesByDate({ tenantId, employee, attendance, leaves, from, to }) : null;
   const now = new Date();
   const joinDay = employee.dateOfJoining ? startOfDay(employee.dateOfJoining) : null;
 
@@ -115,6 +292,12 @@ async function buildCalendar({ tenantId, employeeId, month: requestedMonth, self
 
     const approvedLeave = status === 'LEAVE' || status === 'WFH' ? leaveOn(dayStart, 'APPROVED') : null;
     const pendingLeave = leaveOn(dayStart, 'PENDING');
+    let changes;
+    if (manual) {
+      changes = [...(manual.byDate.get(key) || [])];
+      const putInByHr = [approvedLeave, pendingLeave].find((l) => l?.appliedOnBehalf);
+      if (putInByHr) changes.push(manual.leaveByHr(putInByHr));
+    }
     // Out (or in) time missing on a closed day: shown in yellow until HR / admin decides.
     if (record?.needsReview && status !== 'IN_PROGRESS') status = 'REVIEW';
     let liveLateMinutes = Number(record?.lateMinutes || 0);
@@ -197,7 +380,8 @@ async function buildCalendar({ tenantId, employeeId, month: requestedMonth, self
         reason: pendingRequest.reason || ''
       } : null,
       isFuture,
-      isToday
+      isToday,
+      ...(changes ? { changes } : {})
     });
   }
 
@@ -240,7 +424,8 @@ async function buildCalendar({ tenantId, employeeId, month: requestedMonth, self
     onTimeRate: withIn.length ? Math.round((withIn.filter((d) => !(Number(d.lateMinutes) > 0)).length / withIn.length) * 100) : null,
     attendanceRate: scheduled ? Math.round(((present + half * 0.5 + leaveDays) / scheduled) * 100) : null
   };
-  return { employee, month, today: dateKey(today), days, summary };
+  if (manual) summary.changedDays = days.filter((d) => d.changes?.length).length;
+  return { employee, month, today: dateKey(today), days, summary, ...(manual ? { showsChanges: true } : {}) };
 }
 
 

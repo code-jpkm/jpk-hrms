@@ -261,7 +261,7 @@ export default function Attendance() {
 
         {calendarError && tab !== 'team' && tab !== 'reports' && <div className="att-alert" style={{ margin: 16 }}><Icon name="TriangleAlert" size={16} /><div>{calendarError.message}</div></div>}
 
-        {tab === 'calendar' && <MonthCalendar key={shown ? wantedKey : 'loading'} days={shown?.days || []} loading={viewState === 'loading' || viewState === 'refreshing'} loadingLabel={`Loading ${whoseMonth} ${monthLabel(month)}…`} onOpen={setSelectedDay} showWfh={showWfh} />}
+        {tab === 'calendar' && <MonthCalendar key={shown ? wantedKey : 'loading'} days={shown?.days || []} loading={viewState === 'loading' || viewState === 'refreshing'} loadingLabel={`Loading ${whoseMonth} ${monthLabel(month)}…`} onOpen={setSelectedDay} showWfh={showWfh} showChanges={Boolean(shown?.showsChanges)} changedDays={Number(shown?.summary?.changedDays || 0)} />}
         {tab === 'team' && canSeeOthers && <TeamBoard location={place} canMessage={canMessage} onOpenPerson={(id) => { setCalendarEmployeeId(id); setMonth(currentMonthKey()); setTab('calendar'); }} />}
         {tab === 'insights' && <Insights calendar={shown} month={month} employeeId={calendarEmployeeId} />}
         {tab === 'reports' && canSeeOthers && <Reports month={month} place={place} />}

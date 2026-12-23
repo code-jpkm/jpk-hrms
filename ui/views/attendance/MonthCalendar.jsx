@@ -1,7 +1,7 @@
 import React from 'react';
 import Icon from '../../components/Icon.jsx';
 import { formatPunch, durationLabel } from '../../utils/time.js';
-import { statusMeta, WEEKDAYS, isIssue, LEAVE_NAMES } from './meta.js';
+import { statusMeta, WEEKDAYS, isIssue, LEAVE_NAMES, changesText } from './meta.js';
 
 function codeFor(day) {
   if (day.workedOnHoliday) return { code: 'P', tone: 'present' };
@@ -12,6 +12,8 @@ function codeFor(day) {
 
 function DayCell({ day, onOpen }) {
   const meta = statusMeta(day.status);
+  // Changed by hand or regularized: a small triangle at the bottom of the box.
+  const changes = Array.isArray(day.changes) ? day.changes : [];
   const disabled = ['UPCOMING', 'NOT_JOINED'].includes(day.status) && !day.pendingLeave;
   const worked = Number(day.workedMinutes || 0);
   const shiftMinutes = Number(day.shiftMinutes || 480);
@@ -22,6 +24,7 @@ function DayCell({ day, onOpen }) {
   const classes = ['att-day', `t-${tone}`];
   if (day.isToday) classes.push('is-today');
   if (isIssue(day)) classes.push('has-issue');
+  if (changes.length) classes.push('is-changed');
 
   let caption = '';
   if (day.status === 'REVIEW') caption = day.missingSide === 'IN' ? 'In time missing' : 'Out time missing';
@@ -40,9 +43,11 @@ function DayCell({ day, onOpen }) {
   else if (day.missingPunch) notes.push({ k: 'miss', t: 'Missing punch' });
   if (Number(day.lopDays) > 0 && !['UPCOMING', 'NOT_JOINED'].includes(day.status)) notes.push({ k: 'lop', t: `${day.lopDays} LOP` });
   if (overtime > 0) notes.push({ k: 'ot', t: `+${durationLabel(overtime, { short: true })} extra` });
-  if ((day.pendingRegularization || day.pendingLeave) && day.status !== 'UPCOMING') notes.push({ k: 'pending', t: 'Request pending' });
+  // A leave or correction waiting for a decision always shows (first of the two notes).
+  const pending = day.status === 'UPCOMING' ? '' : day.pendingLeave ? 'Leave applied' : day.pendingRegularization ? 'Correction pending' : '';
+  if (pending) notes.unshift({ k: 'pending', t: pending });
 
-  const label = `${day.date}: ${meta.label}${day.checkIn ? `, in ${formatPunch(day.checkIn)}` : ''}${day.checkOut ? `, out ${formatPunch(day.checkOut)}` : ''}`;
+  const label = `${day.date}: ${meta.label}${day.checkIn ? `, in ${formatPunch(day.checkIn)}` : ''}${day.checkOut ? `, out ${formatPunch(day.checkOut)}` : ''}${changes.length ? `. Changed by hand: ${changesText(changes)}` : ''}`;
 
   return (
     <button type="button" className={classes.join(' ')} onClick={() => onOpen(day)} disabled={disabled} aria-label={label} title={label}>
@@ -63,11 +68,12 @@ function DayCell({ day, onOpen }) {
           {notes.slice(0, 2).map((n) => <span key={n.k} className={`att-note n-${n.k}`}>{n.t}</span>)}
         </div>
       )}
+      {changes.length > 0 && <span className="att-changed-mark" aria-hidden="true" />}
     </button>
   );
 }
 
-export default function MonthCalendar({ days = [], loading, loadingLabel = 'Loading…', onOpen, showWfh }) {
+export default function MonthCalendar({ days = [], loading, loadingLabel = 'Loading…', onOpen, showWfh, showChanges = false, changedDays = 0 }) {
   const blanks = days.length ? days[0].weekday : 0;
   const legend = [
     ['PRESENT', 'Present'], ['ABSENT', 'Absent'], ['HALF_DAY', 'Half day'], ['REVIEW', 'Out time missing (no LOP yet)'], ['LEAVE', 'Leave'],
@@ -78,6 +84,7 @@ export default function MonthCalendar({ days = [], loading, loadingLabel = 'Load
       <div className="att-legend">
         {legend.map(([key, label]) => <span key={key}><b className={`att-code c-${statusMeta(key).tone}`}>{statusMeta(key).short}</b>{label}</span>)}
         <span><b className="att-legend-note">Late</b>Orange note = needs attention</span>
+        {showChanges && <span className="att-legend-changed"><b className="att-tri" aria-hidden="true" />Changed by hand or regularized{changedDays ? ` (${changedDays} day${changedDays === 1 ? '' : 's'})` : ''}</span>}
       </div>
       <div className={`att-cal${loading && !days.length ? ' is-loading' : ''}`} aria-busy={Boolean(loading && !days.length)}>
         {loading && !days.length && <div className="att-cal-loading" role="status"><span><Icon name="Loader2" size={16} className="att-spin" /> {loadingLabel}</span></div>}
